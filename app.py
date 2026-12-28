@@ -48,6 +48,18 @@ def load_secret():
 
 
 app = Flask(__name__)
+
+
+@app.url_defaults
+def newest_file(endpoint, values):
+    """Adds the time of the last change to every static address, so browsers never show an old copy after an update."""
+    if endpoint == "static" and "filename" in values:
+        try:
+            values["v"] = int(os.path.getmtime(os.path.join(app.static_folder, values["filename"])))
+        except OSError:
+            pass
+
+
 app.json.sort_keys = False      # keep results in the order we give them
 app.config.update(
     SECRET_KEY=load_secret(),

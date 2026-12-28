@@ -325,6 +325,21 @@ html:has(.strip) { scroll-padding-bottom: 90px; }
 .outcome h3 { font: 700 20px/1.2 var(--head); margin: 20px 0 12px; }
 .outcome summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
 .outcome > .hint { margin: 0 0 16px; }
+/* The yellow pen and the small page for notes */
+mark.ink { background: #fbe05f; color: #1d120b; padding: 1px 0; }
+.bar-top .pen, .pen { width: auto; margin: 0; min-height: 44px; padding: 6px 14px; background: transparent; color: inherit; border-color: currentColor; white-space: nowrap; }
+.pen::before { content: ""; display: inline-block; width: 18px; height: 12px; margin-right: 8px; border: 1.5px solid currentColor; }
+.pen[aria-pressed=true]::before { background: #fbe05f; }
+.penhint { margin: -12px 0 20px; }
+.penhint button { margin-left: 6px !important; }
+@media (max-width: 640px) { #texts:has(.pen) button[data-text] { flex: 1 1 28%; } #texts .pen { flex: 0 0 auto; padding: 6px 12px; } #texts .pen ~ #clock { margin-left: auto; } }
+.penrow { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.inkable ::selection, .inkable::selection { background: #fbe05f; color: #1d120b; }
+.notes { background: #fff6cf; color: #1d120b; border: 1.5px solid var(--line); padding: 10px 14px; margin: 0 0 8px; color-scheme: light; }
+.notes summary { cursor: pointer; font-weight: 600; min-height: 28px; }
+.desk .notes textarea { min-height: 132px; margin: 6px 0 0; padding: 0 4px; border: 0; background: transparent repeating-linear-gradient(transparent 0 28px, #d9c98a 28px 29px) local; color: #1d120b; font-size: 17px; line-height: 29px; }
+.notes textarea::placeholder { color: #6b5d45; }
+.notes .hint { color: #5f5047; }
 .nextstep { border: 1.5px solid var(--ink); padding: 14px 18px; margin: 0 0 20px; }
 .nextstep p { margin: 0; }
 .mine mark { background: none; color: inherit; text-decoration: underline wavy var(--bad); text-underline-offset: 4px; }

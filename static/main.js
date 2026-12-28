@@ -187,7 +187,7 @@ function readingItems(questions, first = 0) {
       : `<div class="item"><label for="q${i}">${i + 1}. ${safe(q.question)}</label>${answerBox("q" + i)}</div>`);
   }).join("");
 }
-const passage = p => `<article class="passage" tabindex="0"><h2>${safe(p.title)}</h2>${p.text.split("\n").map(t => `<p>${safe(t)}</p>`).join("")}
+const passage = p => `<article class="passage" tabindex="0" data-ink="text"><h2>${safe(p.title)}</h2>${p.text.split("\n").map(t => `<p>${safe(t)}</p>`).join("")}
   <p class="hint">Text: Wikipedia, CC BY-SA. <a href="${safe(p.url)}" target="_blank" rel="noopener">Source</a></p></article>`;
 
 const tests = {
@@ -238,9 +238,13 @@ const tests = {
   },
 
   reading(task, finish) {
-    show(`<h1>Reading</h1><div class="reading">
+    show(`<div class="penrow"><h1>Reading</h1>${penButton}</div>${penHint}<div class="reading">
       ${passage(task)}
-      <form>${readingItems(task.questions)}<p class="limit" id="limit" role="status"></p><div class="row"><button class="go">Finish</button>${quit}</div></form></div>`);
+      <form data-ink="questions">${readingItems(task.questions)}<p class="limit" id="limit" role="status"></p><div class="row"><button class="go">Finish</button>${quit}</div></form></div>`);
+    const pen = new AbortController();
+    forgetInk("exam");
+    yellowPen("exam", pen.signal);
+    cleanUp = () => pen.abort();
     const collect = () => { const form = new FormData(find("form")); return task.questions.map((_, i) => form.get("q" + i) || ""); };
     const send = () => run(find(".go"), () => finish(collect()));
     let warned = false;

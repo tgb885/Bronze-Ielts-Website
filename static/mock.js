@@ -113,6 +113,7 @@ async function hand(button) {             // gives the answers in and opens the 
     clearTimeout(saving);
     stopClock();
     const now = live, reply = await API("mock_submit", { id: now.id, section: now.section, answers: now.answers });
+    forgetInk(now.id);
     if (reply.next) { between(reply.next); return; }
     state = reply.state;
     busy = false;
@@ -217,10 +218,11 @@ function listening(parts) {
   sounds.forEach(p => p.catch(() => {}));
   const status = text => { find("#status").textContent = text; };
   const act = (label, action) => { const b = find("#move"); b.hidden = !label; b.textContent = label || ""; b.onclick = action || null; };
+  const inked = p => `<div data-ink="module${p.module}">${p.blocks.map(listenBlock).join("")}</div>`;
   const head = p => `<h1>Module ${p.module}: ${safe(p.title)}</h1><p class="lead">${safe(p.scene)}</p>`;
 
   function page(html) {
-    show(`<div class="mock"><div class="bar-top"><p id="status" role="status"></p><span id="clock" role="timer"></span>${slow ? `<label class="speed">Speed <select id="speed">${SPEEDS.map(v => `<option value="${v}"${v === speed ? " selected" : ""}>${v === 1 ? "Normal" : v + "×"}</option>`).join("")}</select></label>` : ""}<button type="button" id="move"></button></div>${html}<div class="row">${leaveButton()}</div></div>${strip(parts.map(p => ({ name: p.module, numbers: numbers(p.module) })))}`);
+    show(`<div class="mock"><div class="bar-top"><p id="status" role="status"></p><span id="clock" role="timer"></span>${slow ? `<label class="speed">Speed <select id="speed">${SPEEDS.map(v => `<option value="${v}"${v === speed ? " selected" : ""}>${v === 1 ? "Normal" : v + "×"}</option>`).join("")}</select></label>` : ""}${penButton}<button type="button" id="move"></button></div>${penHint}${html}<div class="row">${leaveButton()}</div></div>${strip(parts.map(p => ({ name: p.module, numbers: numbers(p.module) })))}`);
     cleanUp = () => { player.pause(); player.onended = player.ontimeupdate = null; };
     if (slow) find("#speed").onchange = e => {
       speed = Number(e.target.value);
@@ -228,13 +230,14 @@ function listening(parts) {
       try { localStorage.setItem("speed", speed); } catch (x) { /* no storage */ }
     };
     wire();
+    yellowPen(live.id, wires.signal);
     scrollTo(0, 0);
   }
 
   // A part has four stages: the two opening sentences, 30 seconds to read, the recording, 30 seconds to check.
   async function play(i, from = 0) {
     const p = parts[i];
-    page(head(p) + p.blocks.map(listenBlock).join(""));
+    page(head(p) + inked(p));
     app.querySelectorAll("[data-strip]").forEach((g, k) => { g.hidden = k !== i; });
     jumps();
     status("The audio is loading…");
@@ -282,7 +285,7 @@ function listening(parts) {
   }
 
   function review() {
-    page(`<h1>Check your answers</h1><p class="lead">You have 2 minutes to check everything.</p>${parts.map(p => `<h2 class="part">Module ${p.module}: ${safe(p.title)}</h2>${p.blocks.map(listenBlock).join("")}`).join("")}`);
+    page(`<h1>Check your answers</h1><p class="lead">You have 2 minutes to check everything.</p>${parts.map(p => `<h2 class="part">Module ${p.module}: ${safe(p.title)}</h2>${inked(p)}`).join("")}`);
     jumps();
     const send = () => hand(find("#move")), empty = parts.length * 10 - Object.values(live.answers).filter(v => String(v).trim()).length;
     status(empty > 0 ? `${once("question", empty)} without an answer. Always guess, a wrong answer costs nothing.` : "All questions are answered.");
@@ -311,9 +314,9 @@ function readBlock(b, letters) {
 
 function reading(passages) {
   const span = p => { const first = p.blocks[0].first; return Array.from({ length: p.blocks.reduce((n, b) => n + b.items.length, 0) }, (_, i) => first + i); };
-  show(`<h1 class="small">${titleOf()}: Reading</h1><form><div class="bar-top" id="texts">${passages.map((p, i) => `<button type="button" data-text="${i}">Passage ${i + 1}<small>Questions ${span(p)[0]} to ${last(span(p))}</small></button>`).join("")}<span id="clock" role="timer"></span></div>
-    ${passages.map(p => `<div class="reading" data-part><article class="passage" tabindex="0"><h2>${safe(p.title)}</h2>${p.paragraphs.map((t, i) => `<p>${p.letters ? `<b class="letter">${LETTERS[i]}</b> ` : ""}${safe(t)}</p>`).join("")}
-      <p class="hint">Text: Wikipedia, CC BY-SA. <a href="${safe(p.url)}" target="_blank" rel="noopener">Source</a></p></article><div>${p.blocks.map(b => readBlock(b)).join("")}</div></div>`).join("")}
+  show(`<h1 class="small">${titleOf()}: Reading</h1><form><div class="bar-top" id="texts">${passages.map((p, i) => `<button type="button" data-text="${i}">Passage ${i + 1}<small>Questions ${span(p)[0]} to ${last(span(p))}</small></button>`).join("")}${penButton}<span id="clock" role="timer"></span></div>${penHint}
+    ${passages.map((p, i) => `<div class="reading" data-part><article class="passage" tabindex="0" data-ink="text${i}"><h2>${safe(p.title)}</h2>${p.paragraphs.map((t, k) => `<p>${p.letters ? `<b class="letter">${LETTERS[k]}</b> ` : ""}${safe(t)}</p>`).join("")}
+      <p class="hint">Text: Wikipedia, CC BY-SA. <a href="${safe(p.url)}" target="_blank" rel="noopener">Source</a></p></article><div data-ink="questions${i}">${p.blocks.map(b => readBlock(b)).join("")}</div></div>`).join("")}
     <p class="limit" id="limit" role="status"></p><div class="row"><button type="button" class="plain" id="next-text">Next passage</button><button class="go">Finish Reading</button>${leaveButton()}</div></form>
     ${strip(passages.map((p, i) => ({ name: i + 1, numbers: span(p) })))}`);
   const views = [...app.querySelectorAll("[data-part]")], tabs = [...app.querySelectorAll("[data-text]")];
@@ -331,6 +334,7 @@ function reading(passages) {
   find("#next-text").onclick = () => turn(open + 1);
   turn(0);
   wire();
+  yellowPen(live.id, wires.signal);
   jumps(turn);
   const send = () => hand(find(".go"));
   find("form").onsubmit = e => {
@@ -348,12 +352,29 @@ function reading(passages) {
 
 // ---------------------------------------------------------------- Writing
 
+// A small page for bullet points: every new line starts with a dot by itself.
+function bullets(area, name) {
+  const type = text => { if (!document.execCommand("insertText", false, text)) area.setRangeText(text, area.selectionStart, area.selectionEnd, "end"); };
+  const store = () => { live.answers[name] = area.value; keep(); };
+  area.value = live.answers[name] || "";
+  area.onfocus = () => { if (!area.value) { area.value = "• "; area.setSelectionRange(2, 2); } };
+  area.onblur = () => { if (area.value.trim() === "•") { area.value = ""; if (live) store(); } };
+  area.addEventListener("beforeinput", e => {
+    if (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph") return;
+    e.preventDefault();
+    const line = area.value.slice(area.value.lastIndexOf("\n", area.selectionStart - 1) + 1, area.selectionStart);
+    if (line.trim() !== "•") type("\n• ");              // no second empty point
+  });
+  area.oninput = store;
+}
+
 function writing({ part1, part2 }) {
   const tasks = [[`<p class="question">${safe(part1.text)}</p><p>Summarise the information by selecting and reporting the main features, and make comparisons where relevant.</p>${figureOf(part1)}`, "Spend about 20 minutes on this part."],
     [`<p class="hint">${safe(part2.name)}</p><p class="question">${safe(part2.text)}</p><p><strong>${safe(part2.ask)}</strong></p><p>Give reasons for your answer and include examples from your own knowledge or experience.</p>`, "Spend about 40 minutes on this part. It counts twice as much as Part 1."]];
   show(`<h1 class="small">${titleOf()}: Writing</h1><div class="bar-top" id="texts">${[0, 1].map(i => `<button type="button" data-text="${i}">Part ${i + 1}<small>At least ${LEAST_WORDS[i]} words</small></button>`).join("")}<span id="clock" role="timer"></span></div>
     ${tasks.map(([html, time], i) => `<div class="desk" data-part><div>${html}<p class="hint">${time}</p></div>
-      <div><label for="w${i}">Your answer for Part ${i + 1}</label><textarea id="w${i}" spellcheck="false" autocomplete="off" maxlength="9000" aria-describedby="c${i}"></textarea><p class="limit" id="c${i}" role="status"></p></div></div>`).join("")}
+      <div><details class="notes" open><summary>My notes for Part ${i + 1}</summary><textarea id="n${i}" maxlength="2000" spellcheck="false" autocomplete="off" aria-label="My notes for Part ${i + 1}" placeholder="• Write your bullet points here"></textarea><p class="hint">Press Enter for a new point. Your notes are not marked.</p></details>
+      <label for="w${i}">Your answer for Part ${i + 1}</label><textarea id="w${i}" spellcheck="false" autocomplete="off" maxlength="9000" aria-describedby="c${i}"></textarea><p class="limit" id="c${i}" role="status"></p></div></div>`).join("")}
     <div class="row"><button type="button" class="go" id="send">Finish Writing</button><span class="hint" id="why"></span>${leaveButton()}</div>`);
   const views = [...app.querySelectorAll("[data-part]")], tabs = [...app.querySelectorAll("[data-text]")], areas = [0, 1].map(i => find("#w" + i)), send = find("#send");
   const turn = i => { views.forEach((v, n) => { v.hidden = n !== i; }); tabs.forEach((t, n) => n === i ? t.setAttribute("aria-current", "true") : t.removeAttribute("aria-current")); scrollTo(0, 0); };
@@ -373,6 +394,7 @@ function writing({ part1, part2 }) {
     a.value = live.answers["part" + (i + 1)] || "";
     a.oninput = () => { live.answers["part" + (i + 1)] = a.value; check(); keep(); };
   });
+  [0, 1].forEach(i => bullets(find("#n" + i), "notes" + (i + 1)));
   check();
   turn(0);
   send.onclick = () => hand(send);
@@ -621,7 +643,7 @@ const VIEWS = { listening, reading, writing, speaking };
 const marksBar = (list, max) => `<div class="parts">${Object.entries(list).map(([name, v]) => `<div><strong>${name}</strong>${bar(v, max)}<span class="count">${v.toFixed(1)}</span></div>`).join("")}</div>`;
 const advice = notes => notes.length ? `<h3>What to improve</h3><ul>${notes.map(n => `<li>${safe(n)}</li>`).join("")}</ul>` : "";
 const signed = v => (v > 0 ? "+" : "−") + Math.abs(v).toFixed(2);
-const levels = "Each mark is an estimate from 0 to 9 by a program, not by an examiner. Your real band can be higher or lower.";
+const ESTIMATE = "Each mark is an estimate from 0 to 9 by a program, not by an examiner. Your real band can be higher or lower.";
 const nextStep = r => r.next ? `<div class="nextstep"><p><strong>Work on this first: ${r.next[0]}</strong></p><p>${safe(r.next[1])}</p></div>` : "";
 const titled = (title, items) => `<h3>${title}</h3><ul>${items.map(x => `<li>${x}</li>`).join("")}</ul>`;
 
@@ -671,10 +693,10 @@ function sectionReview(section, r) {
         : state.style === "try" && !q.mark ? `<button type="button" class="plain" data-show>Show the answer</button><div hidden>${answer}</div>` : answer}</div></li>`;
     }).join("")}</ul>`;
   }
-  if (r.tasks) return `<p class="hint">${levels}</p>` + r.tasks.map(writingReview).join("")
+  if (r.tasks) return `<p class="hint">${ESTIMATE}</p>` + r.tasks.map(writingReview).join("")
     + (r.tasks[0].check ? titled("Check this yourself. A program cannot see it", r.tasks[0].check.map(safe)) : "")
     + `<p class="hint">Part 2 counts twice. A program checks words, spelling, grammar rules, sentences, linking words and the topic. It cannot judge how good your ideas are.</p>`;
-  return `<p class="hint">${levels}</p>${speakingReview(r)}`;
+  return `<p class="hint">${ESTIMATE}</p>${speakingReview(r)}`;
 }
 
 function showMock(m) {
