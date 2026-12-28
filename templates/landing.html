@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Free IELTS mock test online{% endblock %}
+{% block body %}wide{% endblock %}
+{% block head %}
+  <meta name="description" content="Free IELTS mock tests with a clock, recordings and a result: 120 full tests in Listening, Reading, Writing and Speaking. Practise on your phone or computer with Bronze Ielts.">
+  <link rel="canonical" href="{{ site_url }}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ site_name }}">
+  <meta property="og:title" content="Free IELTS mock test online - {{ site_name }}">
+  <meta property="og:description" content="120 full IELTS mock tests: Listening, Reading, Writing and Speaking. Free.">
+  <meta property="og:url" content="{{ site_url }}/">
+  <meta property="og:image" content="{{ site_url }}/static/reading-test.jpg">
+  {% if google_code %}<meta name="google-site-verification" content="{{ google_code }}">{% endif %}
+  <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "WebSite", "name": site_name, "alternateName": ["Bronze IELTS", "BronzeIelts"], "url": site_url + "/"}|tojson }}</script>
+{% endblock %}
+{% block content %}
+<div class="landing">
+  <h1>Free IELTS mock test online</h1>
+  <p class="lead">Bronze Ielts has 120 full mock tests in Listening, Reading, Writing and Speaking. Each one runs against the clock and ends with a band and a list of your mistakes.</p>
+  <p class="row"><a class="button" href="{{ url_for('signup') }}">Sign up free</a> <a class="button plain" href="{{ url_for('signin') }}">Sign in</a></p>
+  <img src="{{ url_for('static', filename='reading-test.jpg') }}" width="1140" height="540" alt="A Bronze Ielts Reading mock test: the text on the left with words marked in yellow, and the questions on the right">
+
+  <h2>What you can practise</h2>
+  <dl>
+    <dt>Listening</dt><dd>Four modules and 40 questions. The recording plays once, and after the test you can listen again and read the words.</dd>
+    <dt>Reading</dt><dd>Three texts and 40 questions in 60 minutes. You can mark key words with a yellow pen.</dd>
+    <dt>Writing</dt><dd>Task 1 and Task 2 in 60 minutes, with a small page for your bullet points. The result shows your spelling mistakes and what to work on first.</dd>
+    <dt>Speaking</dt><dd>The website asks the questions aloud and listens to your answers. You need a microphone and the Chrome or Edge browser.</dd>
+  </dl>
+
+  <h2>One skill or a full test</h2>
+  <p>A module mock test is practice for one skill. A full mock test has all four skills, one after another, and gives an overall band. The full tests open step by step: when you reach the band that is asked, the next ones open.</p>
+  <p>If you are new to IELTS, start with the lessons. They show each kind of question with short examples.</p>
+
+  <h2>Questions</h2>
+  <h3>Is it free?</h3>
+  <p>Yes. You make an account with your name, date of birth, country and email address.</p>
+  <h3>Is my band the same as in the real IELTS?</h3>
+  <p>No. Listening and Reading are counted from your right answers. Writing and Speaking are estimates from a computer program, not from an examiner, so your real band can be higher or lower.</p>
+  <h3>Is this an official IELTS website?</h3>
+  <p>No. Bronze Ielts is an independent practice website, and its questions are not from the real test. You cannot book the real test here.</p>
+  <p class="row"><a class="button" href="{{ url_for('signup') }}">Sign up free</a></p>
+</div>
+{% endblock %}

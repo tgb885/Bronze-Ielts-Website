@@ -13,7 +13,7 @@ from functools import wraps
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import (Flask, abort, flash, g, jsonify, redirect, render_template, request,
+from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
                    session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -27,6 +27,7 @@ load_dotenv(BASE / ".env")
 
 SITE_NAME = "Bronze Ielts"
 SLOGAN = "When you're tired, remember your dream"
+SITE_URL = os.environ.get("SITE_URL", "https://bronzeielts.pythonanywhere.com")      # for Google
 
 OTP_SECONDS = 5 * 60      # how long a code works
 OTP_TRIES = 5             # wrong guesses allowed per code
@@ -302,9 +303,24 @@ def finish_challenge(challenge):
 
 
 @app.route("/")
-@login_required
 def home():
-    return render_template("main.html", user=g.user)
+    """The website for a signed-in user, and a page that everyone (and Google) can read for the others."""
+    g.user = current_user()
+    if g.user:
+        return render_template("main.html", user=g.user)
+    return render_template("landing.html", site_url=SITE_URL, google_code=os.environ.get("GOOGLE_CODE", ""))
+
+
+@app.route("/robots.txt")
+def robots():
+    return Response(f"User-agent: *\nDisallow: /api/\n\nSitemap: {SITE_URL}/sitemap.xml\n", mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap():
+    pages = "".join(f"<url><loc>{SITE_URL}{url_for(name)}</loc></url>" for name in ("home", "signup"))
+    return Response(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{pages}</urlset>\n',
+                    mimetype="application/xml")
 
 
 # ---------------------------------------------------------------- exam
