@@ -324,6 +324,17 @@ html:has(.strip) { scroll-padding-bottom: 90px; }
 .outcome h2 { font: 700 24px/1.2 var(--head); margin: 0 0 12px; }
 .outcome h3 { font: 700 20px/1.2 var(--head); margin: 20px 0 12px; }
 .outcome summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.outcome > .hint { margin: 0 0 16px; }
+.nextstep { border: 1.5px solid var(--ink); padding: 14px 18px; margin: 0 0 20px; }
+.nextstep p { margin: 0; }
+.mine mark { background: none; color: inherit; text-decoration: underline wavy var(--bad); text-underline-offset: 4px; }
+:root[data-page=black] .mine mark { text-decoration-color: #ff9a9a; }
+.again { border-top: 1.5px solid var(--line); padding: 14px 0; }
+.again p { margin: 0 0 8px; }
+.again > button { width: auto; margin: 0; min-height: 44px; }
+.again audio { display: block; width: 100%; max-width: 520px; }
+.speed { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; color: inherit; }
+.speed select { width: auto; margin: 0; min-height: 44px; }
 .mine { white-space: pre-line; background: var(--tint); padding: 16px 18px; }
 @media (max-width: 1000px) { .tests { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } }
 @media (max-width: 480px) { .tests { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

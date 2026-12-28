@@ -145,8 +145,10 @@ def view(db, user, attempt):
     row = get(db, user, attempt)
     if not row["finished"]:
         raise Refused("This test is not finished yet.")
+    section, part = split(row["section"])
+    heard = marking.scripts(test_id(row), part) if row["kind"] == "full" or section == "listening" else []
     return {"id": row["id"], "kind": row["kind"], "test": row["test"], "at": row["finished"], "band": row["band"],
-            "results": json.loads(row["results"])}
+            "results": json.loads(row["results"]), "scripts": heard}
 
 
 def finished(db, user):

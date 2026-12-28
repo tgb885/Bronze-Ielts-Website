@@ -127,6 +127,11 @@ def score_listening(test_id, part, answers):
     return finish_marks(review, LISTENING_BANDS)
 
 
+def scripts(test_id, part=None):
+    """The words of the recordings. Only for a finished test."""
+    return [{k: p[k] for k in ("module", "title", "audio", "script")} for p in load_test(test_id)["listening"] if part in (None, p["module"])]
+
+
 def listening_questions(b):
     """Yields (number, question text, word limit rule, options with letters)."""
     if b["type"] == "gaps":
@@ -250,9 +255,89 @@ def covered(keys, words):
     return sum(all(stem(x) in have for x in k.split()) for k in keys) / max(1, len(keys))
 
 
+# The next step for the weakest skill: (below this band, advice). The last one is for strong answers.
+STEPS = {
+    "Task achievement": ((5, "Answer every part of the task first. Read the question again and tick each part that you wrote about."),
+                         (6.5, "Give each main idea its own paragraph, and support it with one detail, number or example."),
+                         (10, "Develop each idea further: say what it is, why it matters, and what follows from it.")),
+    "Coherence and cohesion": ((5, "Use clear paragraphs, and start each one with a sentence that says what it is about."),
+                               (6.5, "Join your ideas with this, these, such and which, not only with words like however."),
+                               (10, "Check that each sentence leads to the next one. Take out linking words that you do not need.")),
+    "Vocabulary": ((5, "Learn 10 words for each common topic, and write one sentence with each of them."),
+                   (6.5, "Do not repeat the same word. Use a synonym or change the form, such as pollute, pollution, polluted."),
+                   (10, "Use exact words that go together, such as a sharp rise or a heavy cost.")),
+    "Grammar and sentences": ((5, "Write short, correct sentences first. Check every verb: who does it, and when?"),
+                              (6.5, "Mix short sentences with longer ones that use because, although, which or if."),
+                              (10, "Leave 5 minutes to look for small mistakes with a, the, -s and prepositions.")),
+    "Fluency": ((5, "Practise one topic three times in a row. Each time, talk a little longer."),
+                (6.5, "When you need time, say “That is an interesting question” and do not stop."),
+                (10, "Correct yourself less often. A small mistake is better than a long stop.")),
+    "Grammar": ((5, "Use the past tense for old events and the present tense for habits. Listen to yourself for -s and -ed."),
+                (6.5, "Add one longer sentence to each answer, with because, which or if."),
+                (10, "Use a few harder forms, such as “If I had more time, I would…”.")),
+}
+
+
+SPOKEN = {
+    "Coherence and cohesion": ((5, "Answer the question in your first sentence. Then give one reason and one example."),
+                               (6.5, "Lead the listener with words like first, the main reason is, and for example."),
+                               (10, "In Part 3, give both sides of the question before you give your own view.")),
+    "Vocabulary": ((5, "Learn 10 words for each common topic, and say one sentence with each of them."),
+                   (6.5, "Use a more exact word for good, bad, nice and many."),
+                   (10, "Use natural pairs of words, such as a tight schedule or a strong habit.")),
+}
+
+
+def next_step(parts, speech=False):
+    """The weakest skill and what to do about it."""
+    name = min(parts, key=parts.get)
+    steps = SPOKEN.get(name) if speech else None
+    return [name, next(text for limit, text in steps or STEPS[name] if parts[name] < limit)]
+
+
+USUAL = {"wich": "which", "alot": "a lot", "teh": "the", "thier": "their", "definately": "definitely", "childrens": "children", "childs": "children", "peoples": "people",
+         "informations": "information", "advices": "advice", "nowdays": "nowadays", "dont": "don't", "cant": "can't", "doesnt": "doesn't"}
+
+
+def suggest(word):
+    """Known words that are one or two letters away, the most common first: "with or wish", or "" when there is none."""
+    if word in USUAL:
+        return USUAL[word]
+
+    def near(w):
+        cuts = [(w[:i], w[i:]) for i in range(len(w) + 1)]
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        return {a + b[1:] for a, b in cuts if b} | {a + b[1] + b[0] + b[2:] for a, b in cuts if len(b) > 1} \
+            | {a + c + b[1:] for a, b in cuts if b for c in letters} | {a + c + b for a, b in cuts for c in letters}
+    if len(word) > 24:
+        return ""
+    one = near(word)
+    found = [w for w in one if RANK.get(w, 10 ** 9) < 30000]
+    if not found and len(word) < 14:
+        found = [w for x in one for w in near(x) if w[:1] == word[:1] and RANK.get(w, 10 ** 9) < 15000]
+    found = sorted(set(found), key=lambda w: (sorted(w) != sorted(word), RANK[w]))      # the same letters in another order come first
+    return " or ".join(found[:1] if found and sorted(found[0]) == sorted(word) or len(word) > 6 else found[:2])
+
+
 # ---------------------------------------------------------------- Writing
 
 WRITING_LEAST = (150, 250)
+PLANS = {
+    "chart": ["Say in one sentence what the chart shows. Use your own words.", "Write the overview: the biggest change or difference, without numbers.",
+              "Describe the first group of details with numbers.", "Describe the second group, and compare it with the first."],
+    "steps": ["Say in one sentence what the picture shows. Use your own words.", "Write the overview: how many steps there are, and how it begins and ends.",
+              "Describe the first half in order, with words like first, then and after that.", "Describe the second half. Use the passive: the water is heated."],
+    "maps": ["Say in one sentence which place the maps show, and when.", "Write the overview: the biggest changes.",
+             "Describe the changes in one area, and say where they are.", "Describe the other areas, and what stayed the same."],
+    "essay": ["Introduction: say what the question is about, and give your view.", "First idea: explain it, then give an example.",
+              "Second idea, or the other side: explain it, then give an example.", "Conclusion: say your view again in new words. Add no new ideas."],
+}
+SELF_CHECK = ["Did I answer the exact question, and not only the topic?", "Is each idea explained, or only named?", "Are my examples real and useful here?",
+              "Would a reader who does not know the topic understand me?"]
+
+
+def plan_for(part, kind):
+    return PLANS["essay" if part == 2 else "maps" if "map" in kind else "chart" if kind in ("bar", "pie", "line", "table") else "steps"]
 
 
 def clarity(m):
@@ -271,9 +356,11 @@ def score_task(task, part, text):
     names = ("Task achievement", "Coherence and cohesion", "Vocabulary", "Grammar and sentences")
     if m["n"] < 20:
         return {"band": 1.0 if m["n"] else 0.0, "raw": 1.0 if m["n"] else 0.0, "words": m["n"], "parts": dict.fromkeys(names, 1.0 if m["n"] else 0.0),
-                "clarity": [0, "Too short"], "notes": ["There is not enough text to mark."], "text": text}
+                "clarity": [0, "Too short"], "notes": ["There is not enough text to mark."], "text": text,
+                "plan": plan_for(part, task["kind"]), "check": SELF_CHECK}
     low = text.lower()
     paragraphs = [p for p in re.split(r"\n\s*\n|\n", text) if len(p.split()) > 5]
+    most = 9                                            # an essay about something else cannot get a high band
     prompt = task["text"] + " " + task.get("ask", "")
     notes = []
 
@@ -297,8 +384,14 @@ def score_task(task, part, text):
     else:
         keys = [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", task["text"].lower())) if w not in SMALL]
         share = covered(keys, m["words"])
+        # An essay about another question uses the three main words of this one never, or once by chance.
+        main = {stem(w) for w in sorted(keys, key=lambda w: -RANK.get(w, 10 ** 9))[:3]}
+        about = sum(stem(w) in main for w in m["words"])
+        most = {0: 4.5, 1: 5.5}.get(about, 9)
         ta = scale(share, ((0, 2.5), (0.15, 4.5), (0.35, 6), (0.6, 7), (0.9, 8.5)))
-        if share < 0.35:
+        if most < 9:
+            notes.append("Your essay does not seem to answer this question, so the band is held down. Use the main words of the question in every paragraph.")
+        elif share < 0.35:
             notes.append("Write more about the question itself.")
         if not re.search(r"\b(i (?:\w+ )?(?:think|believe|agree|disagree|feel)|in my (?:opinion|view)|this essay|my view)\b", low):
             ta = min(ta, 6)
@@ -350,13 +443,16 @@ def score_task(task, part, text):
     notes += m["problems"][:5]
     if len(m["structures"]) < 5:
         notes.append("Try " + ", ".join([s for s in STRUCTURES if s not in m["structures"]][:3]) + ".")
+    ta = min(ta, {4.5: 2.5, 5.5: 4}.get(most, 9))
     parts = {k: max(1.0, min(9.0, int(v * 2 + 1e-9) / 2)) for k, v in zip(names, (ta, cc, lr, gr))}
     if share == 0 and part == 2 or m["variety"] < 1.6 or len(m["wrong"]) > 0.35 * len(m["kinds"]):
         parts = {k: min(v, 3.0) for k, v in parts.items()}
-        notes.insert(0, "The text does not answer the question.")
+        if most == 9:
+            notes.insert(0, "The text does not answer the question.")
     extra, word = clarity(m)
-    raw = max(0, min(9, sum(parts.values()) / 4 + extra))
-    return {"band": round_band(raw), "raw": round(raw, 2), "words": m["n"], "parts": parts, "clarity": [extra, word], "notes": notes[:10], "text": text}
+    raw = max(0, min(most, sum(parts.values()) / 4 + extra))
+    return {"band": round_band(raw), "raw": round(raw, 2), "words": m["n"], "parts": parts, "clarity": [extra, word], "notes": notes[:10], "text": text,
+            "spelling": [[w, suggest(w)] for w in m["wrong"][:15]], "next": next_step(parts if most == 9 else {names[0]: ta}), "plan": plan_for(part, task["kind"]), "check": SELF_CHECK}
 
 
 def longest_copy(a, b):
@@ -381,11 +477,13 @@ def score_writing(tasks, answers):
 
 # ---------------------------------------------------------------- Speaking
 
-CAMERA = {"confident": (0.25, "Confident"), "aware": (0, "Aware"), "doubt": (-0.2, "Self-doubt"), "off": (0, "Camera was off")}
+# Feedback only. The real test does not mark movements, so the camera never changes the band.
+CAMERA = {"confident": "You looked at the camera and kept your head calm.", "aware": "You moved a little, or looked away sometimes.",
+          "doubt": "You moved a lot, or your face was often out of the picture.", "off": "The camera was off."}
 
 
 def camera_result(c):
-    """Turns what the camera program counted into the website's own small mark.
+    """Turns what the camera program counted into one of the four sentences in CAMERA.
 
     seen = share of the time that a face was found, still = share of the time that the head was calm.
     """
@@ -398,6 +496,36 @@ def camera_result(c):
     if seen >= 0.85 and still >= 0.7:
         return "confident"
     return "doubt" if seen < 0.55 or still < 0.35 else "aware"
+
+
+HEARD = ((0.9, "Very clear. The browser was almost always sure of your words."), (0.8, "Mostly clear. The browser was not sure of some words."),
+         (0.65, "Sometimes hard to understand. Speak a little slower and finish the end of each word."),
+         (0, "Often hard to understand. Check your microphone first. Then speak slower and open your mouth more."))
+
+
+def heard_clearly(answers):
+    """How sure the browser was of the words it wrote, 0 to 100, or None when the browser does not tell.
+    It is a hint about pronunciation and not a mark for it, so it never changes the band."""
+    talk = [a for key in ("personal", "card", "follow") for a in (answers.get(key) if isinstance(answers.get(key), list) else [answers.get(key)]) if isinstance(a, dict)]
+    total = words = 0
+    weak = []
+    for a in talk:
+        for phrase in (a.get("sure") if isinstance(a.get("sure"), list) else [])[:80]:
+            try:
+                text, sure = str(phrase[0])[:200].strip(), float(phrase[1])
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+            n = len(text.split())
+            if not n or not 0 < sure <= 1:
+                continue
+            total += sure * n
+            words += n
+            if sure < 0.8:
+                weak.append((sure, " ".join(text.split()[:14])))
+    if words < 15:
+        return None
+    level = total / words
+    return {"percent": round(level * 100), "say": next(t for limit, t in HEARD if level >= limit), "again": list(dict.fromkeys(t for _, t in sorted(weak)))[:4]}
 
 
 def score_speaking(ids, answers):
@@ -421,12 +549,11 @@ def score_speaking(ids, answers):
     said = [(t, len(t[1].split())) for t in talk]
     every = " ".join(t[1] for t in talk)
     m = language(every, speech=True)
-    word, (extra, camera) = camera_result(answers.get("camera")), (0, "")
-    extra, camera = CAMERA[word]
-    transcript = [{"part": t[0], "question": t[5], "text": t[1]} for t in talk]
+    camera = CAMERA[camera_result(answers.get("camera"))]
+    transcript = [{"part": t[0], "question": t[5], "text": t[1], "words": n, "aim": t[4]} for t, n in said]
     if m["n"] < 15:
         band = 1.0 if m["n"] else 0.0
-        return {"band": band, "raw": band, "parts": dict.fromkeys(names, band), "camera": [0, camera], "notes": ["We heard almost nothing. Check your microphone."], "transcript": transcript}
+        return {"band": band, "raw": band, "parts": dict.fromkeys(names, band), "camera": [0, camera], "heard": None, "notes": ["We heard almost nothing. Check your microphone."], "transcript": transcript}
 
     raw_words = every.lower().split()
     fillers = sum(w.strip(".,") in ("um", "uh", "er", "erm", "hmm") for w in raw_words)
@@ -465,8 +592,8 @@ def score_speaking(ids, answers):
     if m["variety"] < 1.6:
         parts = {k: min(v, 3.0) for k, v in parts.items()}
         notes.insert(0, "The same words came again and again.")
-    raw = max(0, min(9, sum(parts.values()) / 4 + extra))
-    return {"band": round_band(raw), "raw": round(raw, 2), "parts": parts, "camera": [extra, camera], "notes": notes[:9], "transcript": transcript}
+    raw = max(0, min(9, sum(parts.values()) / 4))
+    return {"band": round_band(raw), "raw": round(raw, 2), "parts": parts, "camera": [0, camera], "heard": heard_clearly(answers), "speed": round(speed), "notes": notes[:9], "next": next_step(parts, True), "transcript": transcript}
 
 
 # ---------------------------------------------------------------- one door for the website

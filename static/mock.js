@@ -35,7 +35,7 @@ pages.mock = part => {
     return;
   }
   const rows = part === "listening" ? Object.keys(MODULES) : [part], about = {
-    listening: "Choose a module and a number. Each recording plays once and starts by itself, so put on your headphones first.",
+    listening: "Choose a module and a number. Each recording plays once and starts by itself, so put on your headphones first. You can choose the speed. After the test you can listen again and read the words.",
     reading: "3 passages and 40 questions in 60 minutes.",
     writing: "Part 1: describe a chart, a map, a diagram or a process in 150 words or more. Part 2: write an essay of 250 words or more. You have 60 minutes.",
     speaking: "Part 1: 5 to 8 questions about you. Part 2: talk for 1 to 2 minutes about a topic. Part 3: a discussion. You need a microphone, and a camera if you want feedback on it.",
@@ -206,8 +206,13 @@ function listenBlock(b) {
   return `<h2 class="group">${safe(b.question)}</h2>${b.svg ? `<figure>${b.svg}</figure>` : letterList(b.options)}${picks(b.items, b.svg ? b.options : b.options.map((_, i) => LETTERS[i]), t => t.text)}`;
 }
 
+// Practice sets let you choose the speed. A full mock always plays at the speed of the recording.
+const SPEEDS = [0.8, 0.9, 1, 1.1, 1.25];
+let speed = 1;
+try { speed = SPEEDS.find(v => v === Number(localStorage.getItem("speed"))) || 1; } catch (e) { /* no storage */ }
+
 function listening(parts) {
-  const player = new Audio(), numbers = m => Array.from({ length: 10 }, (_, i) => (m - 1) * 10 + i + 1);
+  const player = new Audio(), slow = live.kind === "practice", numbers = m => Array.from({ length: 10 }, (_, i) => (m - 1) * 10 + i + 1);
   const sounds = parts.map(p => Promise.resolve(AUDIO(`tests/${p.audio}`)));
   sounds.forEach(p => p.catch(() => {}));
   const status = text => { find("#status").textContent = text; };
@@ -215,8 +220,13 @@ function listening(parts) {
   const head = p => `<h1>Module ${p.module}: ${safe(p.title)}</h1><p class="lead">${safe(p.scene)}</p>`;
 
   function page(html) {
-    show(`<div class="mock"><div class="bar-top"><p id="status" role="status"></p><span id="clock" role="timer"></span><button type="button" id="move"></button></div>${html}<div class="row">${leaveButton()}</div></div>${strip(parts.map(p => ({ name: p.module, numbers: numbers(p.module) })))}`);
+    show(`<div class="mock"><div class="bar-top"><p id="status" role="status"></p><span id="clock" role="timer"></span>${slow ? `<label class="speed">Speed <select id="speed">${SPEEDS.map(v => `<option value="${v}"${v === speed ? " selected" : ""}>${v === 1 ? "Normal" : v + "×"}</option>`).join("")}</select></label>` : ""}<button type="button" id="move"></button></div>${html}<div class="row">${leaveButton()}</div></div>${strip(parts.map(p => ({ name: p.module, numbers: numbers(p.module) })))}`);
     cleanUp = () => { player.pause(); player.onended = player.ontimeupdate = null; };
+    if (slow) find("#speed").onchange = e => {
+      speed = Number(e.target.value);
+      player.defaultPlaybackRate = player.playbackRate = speed;
+      try { localStorage.setItem("speed", speed); } catch (x) { /* no storage */ }
+    };
     wire();
     scrollTo(0, 0);
   }
@@ -234,6 +244,7 @@ function listening(parts) {
     try { url = await (sounds[i] = sounds[i].catch(() => AUDIO(`tests/${p.audio}`))); } catch (e) { if (!gone()) { status("The audio did not load."); act("Try again", () => play(i, from)); } return; }
     if (gone()) return;
     player.src = url;
+    player.defaultPlaybackRate = player.playbackRate = slow ? speed : 1;
     const begin = async at => {
       player.currentTime = at;
       await player.play();
@@ -372,19 +383,20 @@ function writing({ part1, part2 }) {
 
 const REPEATS = 3, REWORDS = 2, ANSWER_SECONDS = 60, TALK = [60, 120];
 
-// Turns speech into text. stop() gives { text, seconds, pauses }.
+// Turns speech into text. stop() gives { text, seconds, pauses, sure }. "sure" holds each phrase and how sure the browser was of it, 0 to 1.
 function ears(onText) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let on = true, saved = "", part = "", pauses = 0, began = Date.now(), lastWord = began, voice, failed = "", done;
+  let on = true, saved = "", part = "", sure = [], now = [], pauses = 0, began = Date.now(), lastWord = began, voice, failed = "", done;
   const ended = new Promise(r => { done = r; });
   const listen = () => {
     voice = new Recognition();
     voice.lang = "en-GB";
     voice.continuous = voice.interimResults = true;
     voice.onresult = e => {
-      const now = Date.now();
-      if (now - lastWord > 4000) pauses++;         // a silence of more than four seconds
-      lastWord = now;
+      const time = Date.now();
+      if (time - lastWord > 4000) pauses++;        // a silence of more than four seconds
+      lastWord = time;
+      now = Array.from(e.results).filter(x => x.isFinal && x[0].confidence > 0).map(x => [x[0].transcript.trim(), Math.round(x[0].confidence * 100) / 100]);
       part = Array.from(e.results, x => x[0].transcript.trim()).join(" ");
       onText(`${saved} ${part}`.trim());
     };
@@ -396,6 +408,8 @@ function ears(onText) {
     voice.onend = () => {
       saved = `${saved} ${part}`.trim();
       part = "";
+      sure = sure.concat(now).slice(0, 80);
+      now = [];
       if (on && !failed) setTimeout(() => { if (on) listen(); else done(); }, 120); else done();
     };
     try { voice.start(); } catch (e) { done(); }
@@ -407,7 +421,7 @@ function ears(onText) {
       const seconds = (Date.now() - began) / 1000;
       try { voice.stop(); } catch (e) { done(); }
       await Promise.race([ended, new Promise(r => setTimeout(r, 2500))]);
-      return { text: `${saved} ${part}`.trim(), seconds, pauses };
+      return { text: `${saved} ${part}`.trim(), seconds, pauses, sure: sure.concat(now).slice(0, 80) };
     },
     kill() { on = false; try { voice.abort(); } catch (e) { /* already closed */ } },
   };
@@ -607,6 +621,45 @@ const VIEWS = { listening, reading, writing, speaking };
 const marksBar = (list, max) => `<div class="parts">${Object.entries(list).map(([name, v]) => `<div><strong>${name}</strong>${bar(v, max)}<span class="count">${v.toFixed(1)}</span></div>`).join("")}</div>`;
 const advice = notes => notes.length ? `<h3>What to improve</h3><ul>${notes.map(n => `<li>${safe(n)}</li>`).join("")}</ul>` : "";
 const signed = v => (v > 0 ? "+" : "−") + Math.abs(v).toFixed(2);
+const levels = "Each mark is an estimate from 0 to 9 by a program, not by an examiner. Your real band can be higher or lower.";
+const nextStep = r => r.next ? `<div class="nextstep"><p><strong>Work on this first: ${r.next[0]}</strong></p><p>${safe(r.next[1])}</p></div>` : "";
+const titled = (title, items) => `<h3>${title}</h3><ul>${items.map(x => `<li>${x}</li>`).join("")}</ul>`;
+
+// Your own text, with the spelling mistakes marked in it
+function markedText(t) {
+  const wrong = new Map((t.spelling || []).map(([w, right]) => [w.toLowerCase(), right]));
+  if (!wrong.size) return safe(t.text);
+  return t.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/).map((w, i) => i % 2 && wrong.has(w.toLowerCase().replace("’", "'"))
+    ? `<mark>${safe(w)}</mark>${wrong.get(w.toLowerCase().replace("’", "'")) ? ` <b>(${safe(wrong.get(w.toLowerCase().replace("’", "'")))}?)</b>` : ""}` : safe(w)).join("");
+}
+
+function writingReview(t, i) {
+  return `<h3>Part ${i + 1}: estimated band ${t.band.toFixed(1)}, ${t.words} words</h3>${marksBar(t.parts, 9)}${nextStep(t)}${extraMark("How clear it is", t.clarity)}${advice(t.notes)}
+    ${t.text ? `<details${t.spelling?.length ? " open" : ""}><summary>Your text${t.spelling?.length ? ", with the spelling mistakes marked" : ""}</summary><p class="mine">${markedText(t)}</p></details>` : ""}
+    ${t.plan ? `<details><summary>A paragraph plan for this kind of task</summary><ol class="solve">${t.plan.map(x => `<li>${safe(x)}</li>`).join("")}</ol></details>` : ""}`;
+}
+
+function heardReview(r) {
+  if (!("heard" in r)) return "";
+  if (!r.heard) return `<p><strong>How clearly we heard you:</strong> your browser did not tell us.</p>`;
+  return `<p><strong>How clearly we heard you: ${r.heard.percent}%.</strong> ${safe(r.heard.say)}</p>
+    ${r.heard.again.length ? titled("Say these again, slowly", r.heard.again.map(safe)) + '<p class="hint">The browser was not sure of these words. A noisy room or a weak microphone can also be the reason.</p>' : ""}`;
+}
+
+function speakingReview(r) {
+  const short = t => t.aim && t.words < t.aim * 0.6 ? ` <span class="hint">${once("word", t.words)}. Try to say about ${t.aim}.</span>` : t.aim ? ` <span class="hint">${once("word", t.words)}.</span>` : "";
+  const [change, camera] = r.camera;
+  return `${marksBar(r.parts, 9)}${nextStep(r)}${heardReview(r)}${r.speed ? `<p><strong>Your speed:</strong> ${r.speed} words a minute. About 120 to 160 is easy to follow.</p>` : ""}
+    ${change ? extraMark("Camera", r.camera) : `<p><strong>Camera:</strong> ${safe(camera)} This does not change your band.</p>`}${advice(r.notes)}
+    <details><summary>What we heard</summary>${r.transcript.map(t => `<p><strong>${safe(t.question)}</strong><br>${safe(t.text) || "Nothing was heard."}${short(t)}</p>`).join("")}</details>
+    <p class="hint">A program marks the words that your browser heard. How clearly we heard you is only a hint about your pronunciation, so it is not part of the band. In the real test an examiner marks pronunciation, and it is a quarter of the band.</p>`;
+}
+
+// The recordings and their words, after the test only
+const scripts = parts => parts?.length ? `<h3>Listen again and read the words</h3><p class="hint">First listen again without the words. Then open them and find the places that you missed.</p>${parts.map(p =>
+  `<div class="again"><p><strong>Module ${p.module}: ${safe(p.title)}</strong></p><button type="button" class="plain" data-hear="${safe(p.audio)}">Listen again</button>
+    <details><summary>Read the words</summary><p class="mine">${safe(p.script).replace(/^([A-Z][\w .'’]{0,30}): ?/gm, new Set(p.script.match(/^[A-Z][\w .'’]{0,30}:/gm)).size > 1 ? "<b>$1:</b> " : "")}</p></details></div>`).join("")}` : "";
+
 const extraMark = (name, [v, word]) => `<p><strong>${name}:</strong> ${word}${v ? ` (${signed(v)} band)` : ", no change"}</p>`;
 
 function sectionReview(section, r) {
@@ -618,21 +671,20 @@ function sectionReview(section, r) {
         : state.style === "try" && !q.mark ? `<button type="button" class="plain" data-show>Show the answer</button><div hidden>${answer}</div>` : answer}</div></li>`;
     }).join("")}</ul>`;
   }
-  if (r.tasks) return r.tasks.map((t, i) => `<h3>Part ${i + 1}: band ${t.band.toFixed(1)}, ${t.words} words</h3>${marksBar(t.parts, 9)}${extraMark("How clear it is", t.clarity)}${advice(t.notes)}${t.text ? `<details><summary>Your text</summary><p class="mine">${safe(t.text)}</p></details>` : ""}`).join("")
+  if (r.tasks) return `<p class="hint">${levels}</p>` + r.tasks.map(writingReview).join("")
+    + (r.tasks[0].check ? titled("Check this yourself. A program cannot see it", r.tasks[0].check.map(safe)) : "")
     + `<p class="hint">Part 2 counts twice. A program checks words, spelling, grammar rules, sentences, linking words and the topic. It cannot judge how good your ideas are.</p>`;
-  return `${marksBar(r.parts, 9)}${extraMark("Camera", r.camera)}<p class="hint">The camera mark is a rule of this website. The real IELTS test does not mark your movements.</p>${advice(r.notes)}
-    <details><summary>What we heard</summary>${r.transcript.map(t => `<p><strong>${safe(t.question)}</strong><br>${safe(t.text) || "Nothing was heard."}</p>`).join("")}</details>
-    <p class="hint">A program marks the words that your browser heard. It cannot judge your pronunciation.</p>`;
+  return `<p class="hint">${levels}</p>${speakingReview(r)}`;
 }
 
 function showMock(m) {
   const full = m.kind === "full", names = Object.keys(m.results), one = m.results[names[0]];
   const next = full && m.test < FULL_TESTS ? m.test < state.mocks.open ? `Mock test ${m.test + 1} is open now.` : `Mock test ${m.test + 1} is still locked. ${lockRule(m.test + 1)}` : "";
   show(`<h1>${full ? `Mock test ${m.test}: your result` : `${NAMES[names[0]]}, number ${m.test}: result`}</h1>
-    ${full ? `<div class="result"><div><span class="big">${m.band.toFixed(1)}</span><br>overall band</div>${ORDER.map(s => `<div><span class="mid">${m.results[s].band.toFixed(1)}</span><br>${NAMES[s]}</div>`).join("")}</div>
+    ${full ? `<div class="result"><div><span class="big">${m.band.toFixed(1)}</span><br>overall band</div>${ORDER.map(s => `<div><span class="mid">${m.results[s].band.toFixed(1)}</span><br>${NAMES[s]}${m.results[s].of ? "" : ", estimated"}</div>`).join("")}</div>
       <p class="lead">${next}</p><div class="row"><button type="button" class="go" data-pdf="${m.id}">Download the result as PDF</button><button type="button" class="plain" data-page="profile">My progress</button><button type="button" class="plain" data-page="full">All tests</button></div>`
-    : `<div class="result">${one.band !== null ? `<div><span class="big">${one.band.toFixed(1)}</span><br>band</div>` : ""}${one.of ? `<div><span class="big">${one.right}</span><br>right out of ${one.of}</div>` : ""}</div>`}
-    ${names.map(s => `<section class="outcome"><h2>${NAMES[s]}${full ? `: band ${m.results[s].band.toFixed(1)}` : ""}${m.results[s].of && full ? `, ${m.results[s].right} of ${m.results[s].of}` : ""}</h2>${full && m.results[s].review ? `<details><summary>Look at my answers</summary>${sectionReview(s, m.results[s])}</details>` : sectionReview(s, m.results[s])}</section>`).join("")}
+    : `<div class="result">${one.band !== null ? `<div><span class="big">${one.band.toFixed(1)}</span><br>${one.of ? "band" : "estimated band"}</div>` : ""}${one.of ? `<div><span class="big">${one.right}</span><br>right out of ${one.of}</div>` : ""}</div>`}
+    ${names.map(s => `<section class="outcome"><h2>${NAMES[s]}${full ? `: ${m.results[s].of ? "" : "estimated "}band ${m.results[s].band.toFixed(1)}` : ""}${m.results[s].of && full ? `, ${m.results[s].right} of ${m.results[s].of}` : ""}</h2>${full && m.results[s].review ? `<details><summary>Look at my answers</summary>${sectionReview(s, m.results[s])}</details>` : sectionReview(s, m.results[s])}${base(s) === "listening" ? scripts(m.scripts) : ""}</section>`).join("")}
     ${full ? "" : `<div class="row"><button type="button" class="go" data-page="mock-${base(names[0])}">Back to the mock tests</button></div>`}`, m.band === null ? `MARKS\n${one.right}` : `BAND\n${m.band.toFixed(1)}`);
   opened = m;
   scrollTo(0, 0);
@@ -668,6 +720,11 @@ app.addEventListener("click", e => {
   if ("resume" in d) run(b, resume);
   if (d.viewTest) run(b, async () => showMock(await API("mock_view", { id: Number(d.viewTest) })));
   if (d.pdf) run(b, async () => saveResult(opened?.id === Number(d.pdf) ? opened : await API("mock_view", { id: Number(d.pdf) })));
+  if (d.hear) run(b, async () => {
+    const sound = Object.assign(document.createElement("audio"), { controls: true, src: await AUDIO(`tests/${d.hear}`) });
+    b.replaceWith(sound);
+    sound.play().catch(() => {});
+  });
   if ("quit" in d) live = null;
 });
 
