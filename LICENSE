@@ -1,0 +1,14 @@
+Copyright (c) 2026 Rayhan Patwary. All rights reserved.
+
+You may read this code on GitHub. You may not copy, change, publish, sell or
+use it, or any part of it, in another project or website without written
+permission from Rayhan Patwary.
+
+This notice does not cover work by other people, which keeps its own licence:
+- static/camera/ (pico and picojs by Nenad Markus, MIT licence, see
+  static/camera/LICENSE.txt)
+- the reading text in screenshots/3-reading.png (Wikipedia, CC BY-SA)
+- the numbers in screenshots/4-writing.png (Our World in Data, CC BY 4.0)
+
+GitHub's Terms of Service also let GitHub users view and fork public
+repositories on GitHub.

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}New password{% endblock %}
+{% block content %}
+<h1>Set a new password</h1>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="password">New password</label>
+  <input id="password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
+  <p class="hint">At least 8 characters.</p>
+  <label for="confirm">Confirm new password</label>
+  <input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+  <button>Save password</button>
+</form>
+{% endblock %}
+{% block script %}led("NEW\nPASS");{% endblock %}

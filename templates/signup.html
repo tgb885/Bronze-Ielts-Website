@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Sign up{% endblock %}
+{% block content %}
+<h1>New candidate sign up</h1>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="name">Full name</label>
+  <input id="name" name="name" value="{{ form.name }}" autocomplete="name" maxlength="80" required>
+  <div class="pair"><div>
+  <label for="dob">Date of birth</label>
+  <input id="dob" name="dob" type="date" value="{{ form.dob }}" min="1900-01-01" max="{{ today }}" autocomplete="bday" required>
+  </div><div>
+  <label for="country">Country</label>
+  <select id="country" name="country" autocomplete="country-name" required>
+    <option value="">Select country</option>
+    {% for c in countries %}<option{% if c == form.country %} selected{% endif %}>{{ c }}</option>
+    {% endfor %}
+  </select>
+  </div></div>
+  <label for="username">Username (automatic, cannot be changed)</label>
+  <input id="username" readonly tabindex="-1" placeholder="Fill in name and date of birth">
+  <p class="hint">If someone already has it, a number is added, such as _2.</p>
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" value="{{ form.email }}" autocomplete="email" required>
+  <div class="pair"><div>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required>
+  <p class="hint">At least 8 characters.</p>
+  </div><div>
+  <label for="confirm">Confirm password</label>
+  <input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+  </div></div>
+  <button>Send code to my email</button>
+</form>
+<p class="links">Already have an account? <a href="{{ url_for('signin') }}">Sign in</a></p>
+{% endblock %}
+{% block script %}
+  // Only a preview. The server makes the real username.
+  const titles = {{ titles|tojson }};
+  const el = id => document.getElementById(id);
+  function preview() {
+    const words = el("name").value.trim().toLowerCase().split(/\s+/);
+    while (words.length > 1 && titles.includes(words[0])) words.shift();
+    const first = words[0].replace(/[^a-z]/g, "");
+    el("username").value = first && el("dob").value ? first + el("dob").value.slice(0, 4) : "";
+    ledUsername(el("username").value || first || "NEW");
+  }
+  el("name").addEventListener("input", preview);
+  el("dob").addEventListener("input", preview);
+  preview();
+{% endblock %}

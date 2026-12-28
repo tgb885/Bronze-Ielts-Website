@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Enter code{% endblock %}
+{% block content %}
+<h1>Enter your code</h1>
+{% if challenge.purpose == "signup" %}
+<p>We sent an email to <strong>{{ challenge.email }}</strong>. Enter the 6-digit code to confirm your account.</p>
+{% else %}
+<p>If <strong>{{ challenge.email }}</strong> has an account, we sent a 6-digit code to it.</p>
+{% endif %}
+<p class="hint">The code works for 5 minutes. Check your spam folder too.</p>
+<form method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="otp">6-digit code</label>
+  <input id="otp" name="otp" class="otp" inputmode="numeric" maxlength="7" autocomplete="one-time-code" required autofocus>
+  <button>Confirm</button>
+</form>
+<form method="post" action="{{ url_for('resend') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="plain">Send a new code</button>
+</form>
+<p class="links"><a href="{{ url_for('signin') }}">Back to sign in</a></p>
+{% endblock %}
+{% block script %}
+  const otp = document.getElementById("otp");
+  const show = () => led(otp.value.replace(/\D/g, "").slice(0, 6).padEnd(6, "-"));
+  otp.addEventListener("input", show);
+  show();
+{% endblock %}

@@ -1,0 +1,12 @@
+# Secrets and users' data
+.env
+secret.key
+*.db
+.venv/
+__pycache__/
+
+# Kept private: questions, answers, lessons and recordings
+data/*
+!data/README.md
+static/guide.json
+static/audio/
