@@ -10,6 +10,8 @@ const isAlumni = USER.role === "alumni";
 const alumniAPI = (action, body) => API("alumni_" + action, body);
 const when = t => new Date(t * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const face = (id, stamp, name) => stamp ? `<img class="face" src="/photo/${id}?v=${stamp}" alt="">` : `<span class="face" aria-hidden="true">${safe(name.trim()[0].toUpperCase())}</span>`;
+const day = iso => new Date(iso + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const scoreLine = m => `<p>Date of the test: <strong>${day(m.test_date)}</strong></p><div class="result"><div><span class="big">${m.overall.toFixed(1)}</span><br>overall band</div>${Object.keys(SKILL).map(s => `<div><span class="mid">${m.bands[s].toFixed(1)}</span><br>${SKILL[s]}</div>`).join("")}</div>`;
 const lines = text => `<p class="mine">${safe(text)}</p>`;
 const options = (list, chosen, first) => `<option value="">${first}</option>${list.map(([v, t]) => `<option value="${safe(v)}"${v === chosen ? " selected" : ""}>${safe(t)}</option>`).join("")}`;
 
@@ -77,7 +79,7 @@ function alumniProfile(p) {
     ${p.adult ? contactButtons(p, true) : tooYoung}
     <h2 class="part">Profile summary</h2>
     <dl class="summary">${row("Born in", p.born)}${row("Study abroad country", p.country)}${row("Current university", p.university)}${row("Subject", p.subject)}${row("Counselling hours", p.hours)}</dl>
-    <div class="result"><div><span class="big">${p.overall.toFixed(1)}</span><br>overall band</div>${Object.keys(SKILL).map(s => `<div><span class="mid">${p.bands[s].toFixed(1)}</span><br>${SKILL[s]}</div>`).join("")}</div>
+    <h2 class="part">IELTS result</h2>${scoreLine(p)}
     <h2 class="part">IELTS suggestion guide</h2>
     ${p.times.length || p.focus.length || p.challenge || p.wrong ? `<h3 class="group">How to study</h3><dl class="summary">${row("Best time to prepare", p.times.map(t => TIME[t]).join(", "))}${row("Where to focus", p.focus.map(s => SKILL[s]).join(", "))}${row("The hardest module", SKILL[p.challenge])}</dl>
       ${p.wrong ? `<h3 class="group">What went wrong most often</h3>${lines(p.wrong)}` : ""}` : ""}
@@ -182,24 +184,34 @@ const progress = m => `<p><strong>Your profile is ${m.percent}% complete.</stron
   ${bar(m.percent, 100, m.publish_at)}${m.missing.length ? `<p class="hint">Still empty: ${m.missing.join(", ")}.</p>` : ""}`;
 
 function certificateBox(m) {
-  if (m.status === "verified") return `<p class="message ok">Your certificate is checked: band ${m.overall.toFixed(1)}. We deleted the picture and the number.</p>`;
-  if (m.status === "waiting") return '<p class="message ok">Your certificate is waiting for a check by a person. You can fill in the rest now.</p>';
+  if (m.status === "verified") return `<p class="message ok">Your certificate is checked. We deleted the file and the number. Candidates see only this:</p>${scoreLine(m)}`;
+  if (m.status === "waiting") return `<p class="message ok">Thank you. The tool finished its checks, and now a person looks at it. Candidates will see only this:</p>${scoreLine(m)}`;
   const nine = Array.from({ length: 19 }, (_, i) => [String(9 - i / 2), (9 - i / 2).toFixed(1)]);
   return `${m.status === "refused" ? `<p class="message error">We could not accept your certificate: ${safe(m.reason)}</p>` : ""}
-    <p class="lead">We only show people who really took IELTS. A program checks the numbers first, and then a person looks at the picture. We delete the picture and the number after the check.</p>
-    <form id="certificate"><div class="five">${[...Object.entries(SKILL), ["overall", "Overall"]].map(([k, t]) => `<div><label for="b-${k}">${t}</label><select id="b-${k}" required>${options(nine, "", "Band")}</select></div>`).join("")}</div>
-      <div class="pair"><div><label for="test_date">Date of the test</label><input id="test_date" type="date" min="1995-01-01" max="${new Date().toISOString().slice(0, 10)}" required></div>
-      <div><label for="number">Test Report Form number</label><input id="number" maxlength="24" autocomplete="off" autocapitalize="characters" required><p class="hint">At the bottom right of the certificate.</p></div></div>
-      <label for="paper">Picture of the certificate</label><input id="paper" type="file" accept="image/*" required>
-      <p class="hint">Cover your passport or ID number with a piece of paper before you take the picture.</p>
-      <button class="go">Send for a check</button></form>`;
+    <p class="lead">Send your Test Report Form as a PDF, JPG, PNG or Word document. A tool reads it and checks that the name, the dates, the bands and the numbers agree. Then a person looks at it. Candidates see only the date and your scores, and we delete the file after the check.</p>
+    <form id="certificate"><label for="paper">Your IELTS certificate</label><input id="paper" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx,image/*,application/pdf" required>
+      <p class="hint">The PDF from your IELTS account works best. In a picture the whole page must be sharp and straight. You can cover your passport or ID number.</p>
+      <p id="wrong-file" class="message error" role="alert" hidden></p>
+      <button class="go">Check my certificate</button>
+      <details id="by-hand"><summary>The tool cannot read my certificate</summary><p>Type the date and the bands here, and a person compares them with your file.</p>
+        <div class="five">${[...Object.entries(SKILL), ["overall", "Overall"]].map(([k, t]) => `<div><label for="b-${k}">${t}</label><select id="b-${k}">${options(nine, "", "Band")}</select></div>`).join("")}</div>
+        <label for="test_date">Date of the test</label><input id="test_date" type="date" min="1995-01-01" max="${new Date().toISOString().slice(0, 10)}">
+        <button type="button" class="plain" id="typed">Send it to a person</button></details></form>`;
+}
+
+// PDF, JPG, PNG and Word files go as they are. A very big or unusual picture is made smaller first.
+async function fileData(file) {
+  if (!file) throw new Error("Choose the file of your certificate.");
+  if (file.type.startsWith("image/") && (file.size > 4500000 || !["image/jpeg", "image/png"].includes(file.type))) return shrink(file, 2800, 4500000);
+  if (file.size > 4900000) throw new Error("This file is too big. Send a file smaller than 5 MB.");
+  return new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = () => fail(new Error("Your browser could not open this file.")); r.readAsDataURL(file); });
 }
 
 function profilePage(m) {
   const tick = (name, list, chosen) => `<div class="choices">${Object.entries(list).map(([k, t]) => `<label><input type="checkbox" name="${name}" value="${k}"${chosen.includes(k) ? " checked" : ""}>${t}</label>`).join("")}</div>`;
   const field = (key, name, most, hint = "") => `<div><label for="${key}">${name}</label><input id="${key}" maxlength="${most}" value="${safe(m[key] ?? "")}">${hint && `<p class="hint">${hint}</p>`}</div>`;
-  show(`<div class="corner"><h1>Profile</h1><p class="points"><b>${m.points}</b> points<br><small>${m.taka.toFixed(2)} BDT, ${m.counsellings} ${m.counsellings === 1 ? "counselling" : "counsellings"}</small></p></div>
-    <p class="hint">You get ${m.each} points (${m.each_taka.toFixed(2)} BDT) when a candidate finishes a counselling with you. You cannot take the money out yet.</p>
+  show(`<div class="corner"><h1>Profile</h1><p class="points"><b>${m.points}</b> points<br><small>${m.counsellings} ${m.counsellings === 1 ? "counselling" : "counsellings"}</small></p></div>
+    <p class="hint">You get ${m.each} points when a candidate finishes a counselling with you.</p>
     <div id="progress">${progress(m)}</div>
     <h2 class="part">Your IELTS certificate</h2><div id="proof">${certificateBox(m)}</div>
     <h2 class="part">Your photo</h2>
@@ -227,16 +239,24 @@ function profilePage(m) {
     } catch (error) { problem(error); }
   };
   const proof = find("#certificate");
-  if (proof) proof.onsubmit = e => {
-    e.preventDefault();
-    run(proof.querySelector("button"), async () => {
-      const body = { overall: Number(find("#b-overall").value), test_date: find("#test_date").value, number: find("#number").value, picture: await shrink(find("#paper").files[0], 1700, 1150000) };
-      for (const k in SKILL) body[k] = Number(find("#b-" + k).value);
-      const x = await alumniAPI("certificate", body);
-      find("#proof").innerHTML = certificateBox(x);
-      update(x);
+  if (proof) {
+    const sendIt = (button, typed) => run(button, async () => {
+      const wrong = find("#wrong-file");
+      wrong.hidden = true;
+      if (!typed) button.textContent = "The tool is reading…";
+      try {
+        const x = await alumniAPI("certificate", { file: await fileData(find("#paper").files[0]), typed });
+        find("#proof").innerHTML = certificateBox(x);
+        update(x);
+      } catch (error) { wrong.textContent = error.message; wrong.hidden = false; }
     });
-  };
+    proof.onsubmit = e => { e.preventDefault(); sendIt(proof.querySelector(".go")); };
+    find("#typed").onclick = e => {
+      const typed = { test_date: find("#test_date").value };
+      for (const k of [...Object.keys(SKILL), "overall"]) typed[k] = find("#b-" + k).value;
+      sendIt(e.target, typed);
+    };
+  }
   const form = find("#about-me");
   form.oninput = () => { find("#saved").textContent = ""; };
   form.onsubmit = e => {
@@ -253,20 +273,22 @@ function profilePage(m) {
 // ---------------------------------------------------------------- the owner of the website
 
 function adminPage(w) {
-  const checks = list => `<ul class="review">${list.map(([ok, t]) => `<li><span class="mark ${ok ? "good" : "poor"}" aria-label="${ok ? "Fine" : "Look here"}">${ok ? "✓" : "!"}</span><p>${safe(t)}</p></li>`).join("")}</ul>`;
+  const SIGN = { ok: ["good", "✓", "Fine"], look: ["poor", "!", "Look here"], none: ["", "?", "Not checked"] };
+  const checks = list => `<p><strong>The tool: ${list.filter(c => c[0] === "ok").length} fine, ${list.filter(c => c[0] === "look").length} to look at, ${list.filter(c => c[0] === "none").length} not checked.</strong></p>
+    <ul class="review">${list.map(([state, t]) => `<li><span class="mark ${SIGN[state][0]}" aria-label="${SIGN[state][2]}">${SIGN[state][1]}</span><p>${safe(t)}</p></li>`).join("")}</ul>`;
   show(`<h1>Admin</h1><h2 class="part">Certificates to check: ${w.certificates.length}</h2>
     ${w.certificates.length ? "" : '<p class="lead">Nothing is waiting.</p>'}
     ${w.certificates.map(c => `<section class="mock-row wide-row"><h3 class="group">${safe(c.name)} <small>(${safe(c.username)}, ${safe(c.country)}, born ${c.born})</small></h3>
-      <p>Test on ${c.test_date}. Number <strong>${safe(c.number)}</strong>. ${Object.keys(SKILL).map(s => `${SKILL[s]} ${c.bands[s].toFixed(1)}`).join(", ")}. Overall <strong>${c.overall.toFixed(1)}</strong>.</p>${checks(c.checks)}
+      <p>Test on ${c.test_date}. ${c.number ? `Number <strong>${safe(c.number)}</strong>. ` : ""}${Object.keys(SKILL).map(s => `${SKILL[s]} ${c.bands[s].toFixed(1)}`).join(", ")}. Overall <strong>${c.overall.toFixed(1)}</strong>.</p>${checks(c.checks)}
       <a href="/certificate/${c.id}" target="_blank" rel="noopener"><img class="proof" src="/certificate/${c.id}" alt="Certificate of ${safe(c.name)}"></a>
-      <p class="hint">Compare the name, the bands, the date and the number with the picture. Look for different fonts or edited places. You can also ask for the original in a video call.</p>
+      <p class="hint">Compare the bands and the date with the picture, and look at the places with a red sign. If you are not sure, ask for a video call: the person opens the result in their own IELTS account while you watch.</p>
       <label for="why-${c.id}">Reason, if you say no</label><input id="why-${c.id}" maxlength="300">
       <div class="row"><button type="button" class="go" data-decide="${c.id}" data-ok="1">Yes, it looks real</button><button type="button" class="plain" data-decide="${c.id}">No</button></div></section>`).join("")}
     <h2 class="part">Reports: ${w.reports.length}</h2>${w.reports.map(r => `<section class="mock-row wide-row"><p><strong>${safe(r.from)}</strong> reported the chat of ${safe(r.alumni)} (alumni) and ${safe(r.candidate)} on ${when(r.at)}.</p><p class="mine">${safe(r.reason)}</p>
       <details><summary>Read the chat</summary><ol class="talking">${r.messages.map(m => `<li><p>${safe(m.text)}</p><small>${safe(m.from)}, ${when(m.at)}</small></li>`).join("")}</ol></details>
       <button type="button" class="plain inline" data-done="${r.id}">This is done</button></section>`).join("") || '<p class="lead">No reports.</p>'}
-    <h2 class="part">All alumni: ${w.members.length}</h2>${w.members.length ? `<div class="scroll"><table class="grid"><thead><tr><th>Name</th><th>On the list</th><th>Certificate</th><th>Points</th><th>BDT</th><th></th></tr></thead><tbody>${w.members.map(m =>
-      `<tr><td>${safe(m.name)}</td><td>${m.public ? "Yes" : "No"}</td><td>${{ none: "Not sent", waiting: "Waiting", verified: "Checked", refused: "Refused" }[m.status]}</td><td>${m.points}</td><td>${m.taka.toFixed(2)}</td><td>${m.status === "verified" ? `<details><summary>Take off the list</summary><label for="why-${m.id}">Reason</label><input id="why-${m.id}" maxlength="300"><button type="button" class="plain inline" data-decide="${m.id}">Take off</button></details>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}`, "ADMIN");
+    <h2 class="part">All alumni: ${w.members.length}</h2>${w.members.length ? `<div class="scroll"><table class="grid"><thead><tr><th>Name</th><th>On the list</th><th>Certificate</th><th>Points</th><th></th></tr></thead><tbody>${w.members.map(m =>
+      `<tr><td>${safe(m.name)}</td><td>${m.public ? "Yes" : "No"}</td><td>${{ none: "Not sent", waiting: "Waiting", verified: "Checked", refused: "Refused" }[m.status]}</td><td>${m.points}</td><td>${m.status === "verified" ? `<details><summary>Take off the list</summary><label for="why-${m.id}">Reason</label><input id="why-${m.id}" maxlength="300"><button type="button" class="plain inline" data-decide="${m.id}">Take off</button></details>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}`, "ADMIN");
   app.querySelectorAll("[data-decide]").forEach(b => b.onclick = () => run(b, async () => adminPage(await alumniAPI("decide", { id: Number(b.dataset.decide), ok: Boolean(b.dataset.ok), reason: find("#why-" + b.dataset.decide).value }))));
   app.querySelectorAll("[data-done]").forEach(b => b.onclick = () => run(b, async () => adminPage(await alumniAPI("report_done", { id: Number(b.dataset.done) }))));
 }

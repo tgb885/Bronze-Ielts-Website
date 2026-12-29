@@ -3,22 +3,23 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import re
 import sqlite3
 import time
 from datetime import date
 
+import certificate
 import engine
 from countries import COUNTRIES
 
 POINTS = 75                     # for each finished counselling
-POINTS_FOR_ONE_TAKA = 12        # so 75 points are 6.25 BDT
 PUBLISH_AT = 80                 # the profile must be this complete, in percent
 ADULT = 18
 DAY = 24 * 3600
 MESSAGE_LENGTH, MESSAGES_PER_HOUR, CALLS_PER_DAY = 1000, 60, 5
 NOTICE_WAIT, NOTICES_PER_DAY = 6 * 3600, 80         # the free email plan sends 300 a day, and the OTP needs them too
-PHOTO_BYTES, CERTIFICATE_BYTES = 200_000, 1_200_000
+PHOTO_BYTES = 200_000
 SKILLS = ("listening", "reading", "writing", "speaking")
 TIMES = ("morning", "evening", "night")
 
@@ -33,7 +34,7 @@ CREATE TABLE IF NOT EXISTS alumni (
     -- The certificate. The picture and the number are deleted as soon as the owner of the website decides.
     status TEXT NOT NULL DEFAULT 'none', reason TEXT NOT NULL DEFAULT '', sent REAL,
     listening REAL, reading REAL, writing REAL, speaking REAL, overall REAL,
-    test_date TEXT, number TEXT, number_hash TEXT UNIQUE, picture BLOB
+    test_date TEXT, number TEXT, number_hash TEXT UNIQUE, picture BLOB, checks TEXT
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY, alumni INTEGER NOT NULL REFERENCES users(id), candidate INTEGER NOT NULL REFERENCES users(id),
@@ -62,12 +63,13 @@ class Refused(Exception):
 
 
 def prepare(db):
-    """Adds the new column to a database that was made before the alumni came."""
-    if "role" not in [c[1] for c in db.execute("PRAGMA table_info(users)")]:
-        try:
-            db.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'candidate'")
-        except sqlite3.OperationalError:        # another copy of the website was faster
-            pass
+    """Adds the new columns to a database that is older than they are."""
+    for table, column, kind in (("users", "role", "TEXT NOT NULL DEFAULT 'candidate'"), ("alumni", "checks", "TEXT")):
+        if column not in [c[1] for c in db.execute(f"PRAGMA table_info({table})")]:
+            try:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError:        # another copy of the website was faster
+                pass
     db.commit()
 
 
@@ -125,7 +127,7 @@ def is_public(a):
 
 def points(db, user_id):
     n = one(db, "SELECT COUNT(*) FROM counsellings WHERE alumni=?", user_id)[0]
-    return {"counsellings": n, "points": n * POINTS, "taka": n * POINTS / POINTS_FOR_ONE_TAKA}
+    return {"counsellings": n, "points": n * POINTS}
 
 
 def split(value):
@@ -140,7 +142,7 @@ def card(a, u):
 
 
 def profile(a, u):
-    return {**card(a, u), "born": u["dob"][:4], "hours": a["hours"], "bands": {s: a[s] for s in SKILLS}, "times": split(a["times"]),
+    return {**card(a, u), "born": u["dob"][:4], "hours": a["hours"], "test_date": a["test_date"], "bands": {s: a[s] for s in SKILLS}, "times": split(a["times"]),
             "focus": split(a["focus"]), "challenge": a["challenge"], "wrong": a["wrong"], "start": a["start"], "extra": a["extra"]}
 
 
@@ -149,7 +151,7 @@ def mine(db, me):
     db.commit()
     percent, missing = complete(a)
     return {"percent": percent, "missing": missing, "public": is_public(a), "publish_at": PUBLISH_AT, "status": a["status"], "reason": a["reason"],
-            "phone": a["phone"], **profile(a, me), **points(db, me["id"]), "each": POINTS, "each_taka": POINTS / POINTS_FOR_ONE_TAKA}
+            "phone": a["phone"], **profile(a, me), **points(db, me["id"]), "each": POINTS}
 
 
 def save(db, me, body):
@@ -178,8 +180,8 @@ def save_photo(db, me, body):
     return mine(db, me)
 
 # ---------------------------------------------------------------- the certificate
-# Only IELTS itself can say that a certificate is real, and only universities and other registered organisations can ask.
-# So the program looks for mistakes that a made-up certificate often has, and the owner of the website looks at the picture.
+# certificate.py reads the file and compares its parts. Clear problems are refused at once. Only IELTS itself can say that a form is
+# real, and only registered organisations can ask, so the owner of the website looks at the picture and says the last word.
 
 
 def band(value):
@@ -192,49 +194,52 @@ def band(value):
     return value
 
 
-NUMBER = re.compile(r"(\d{2})([A-Z]{2})\d{5,6}([A-Z]{1,4})[A-Z0-9]{3}([AG])")
-
-
-def look(name, number, test_date, today=None):
-    """What a person should look at before saying yes: [[fine, sentence], ...]"""
-    m, today = NUMBER.fullmatch(number), today or date.today()
-    found = [[bool(m), "The number has the usual form, such as 17GB005952PATR003A." if m else "The number does not have the usual form."]]
-    if m:
-        year, day = 2000 + int(m[1]), date.fromisoformat(test_date)
-        found.append([year == day.year, f"The number says the test was in {year}, and the date is {test_date}."])
-        letters = "".join(sorted(set(re.sub(r"[^A-Z]", "", name.upper()))))
-        fits = all(c in letters for c in m[3])
-        found.append([fits, f"The letters {m[3]} in the number {'fit' if fits else 'do not fit'} the name {name}."])
-    if (today - date.fromisoformat(test_date)).days > 730:
-        found.append([True, "The test is more than two years old. That is fine for an alumni."])
-    return found
+def the_file(body):
+    """The bytes of the PDF, picture or document."""
+    try:
+        raw = base64.b64decode(str(body.get("file") or "").partition(",")[2], validate=True)
+    except (binascii.Error, ValueError):
+        raw = b""
+    if not raw:
+        raise Refused("Choose the file of your certificate.")
+    return raw
 
 
 def send_certificate(db, me, body, key):
+    """The tool reads the file. When it cannot, the alumni types the bands and the date, and the owner sees that."""
     a = row_of(db, me["id"])
     if a["status"] in ("waiting", "verified"):
         raise Refused("Your certificate is already here.")
-    bands = {s: band(body.get(s)) for s in SKILLS}
-    overall = band(body.get("overall"))
-    right = engine.overall(list(bands.values()))
-    if overall != right:
-        raise Refused(f"These four bands make an overall band of {right:.1f}, not {overall:.1f}. Please check them again.")
+    typed = body.get("typed") if isinstance(body.get("typed"), dict) else None
     try:
-        day = date.fromisoformat(str(body.get("test_date")))
-    except ValueError:
-        day = None
-    if not day or not date(1995, 1, 1) <= day <= date.today():
-        raise Refused("Select the date of your test.")
-    number = re.sub(r"[^A-Z0-9]", "", str(body.get("number") or "").upper())
-    if not 12 <= len(number) <= 20:
-        raise Refused("Write the Test Report Form number. It is at the bottom right of your certificate.")
-    image = picture(body.get("picture"), CERTIFICATE_BYTES)
-    mark = hmac.new(key.encode(), number.encode(), hashlib.sha256).hexdigest()
-    if one(db, "SELECT 1 FROM alumni WHERE number_hash=? AND user_id<>?", mark, me["id"]):
+        if typed:
+            bands = {s: band(typed.get(s)) for s in (*SKILLS, "overall")}
+            right = engine.overall([bands[s] for s in SKILLS])
+            if bands["overall"] != right:
+                raise Refused(f"These four bands make an overall band of {right:.1f}, not {bands['overall']:.1f}. Please check them again.")
+            try:
+                day = date.fromisoformat(str(typed.get("test_date")))
+            except ValueError:
+                day = None
+            if not day or not date(1995, 1, 1) <= day <= date.today():
+                raise Refused("Select the date of your test.")
+            picture_, number = certificate.preview(the_file(body)), ""
+            checks = [["look", "The tool could not read this file, so the alumni typed the bands and the date. Compare every number with the picture."]]
+        else:
+            found = certificate.read(the_file(body))
+            checks = certificate.check(found, me["name"], me["dob"])
+            bands, day, picture_ = found["bands"], found["tested"], found["picture"]
+            number = found["number"]["number"] if found["number"] else ""
+    except certificate.Unreadable as reason:
+        raise Refused(str(reason)) from None
+    mark = hmac.new(key.encode(), number.encode(), hashlib.sha256).hexdigest() if number else None
+    if mark and one(db, "SELECT 1 FROM alumni WHERE number_hash=? AND user_id<>?", mark, me["id"]):
         raise Refused("Another member already uses this certificate.")
+    if mark:
+        checks.append(["ok", "No other member uses this certificate."])
     db.execute("UPDATE alumni SET status='waiting', reason='', sent=?, listening=?, reading=?, writing=?, speaking=?, overall=?, test_date=?,"
-               " number=?, number_hash=?, picture=? WHERE user_id=?",
-               (time.time(), *bands.values(), overall, day.isoformat(), number, mark, image, me["id"]))
+               " number=?, number_hash=?, picture=?, checks=? WHERE user_id=?",
+               (time.time(), *(bands[s] for s in SKILLS), bands["overall"], day.isoformat(), number, mark, picture_, json.dumps(checks), me["id"]))
     db.commit()
     return mine(db, me)
 
@@ -252,8 +257,7 @@ def waiting(db):
         "SELECT alumni.*, users.id, users.name FROM alumni JOIN users ON users.id=user_id ORDER BY users.name").fetchall()]
     return {"certificates": [{"id": r["user_id"], "name": r["name"], "username": r["username"], "country": r["country"], "born": r["dob"], "sent": r["sent"],
                               "bands": {s: r[s] for s in SKILLS}, "overall": r["overall"], "test_date": r["test_date"], "number": r["number"],
-                              "checks": [[True, "The four bands and the overall band fit together."], [True, "No other member uses this certificate."],
-                                         *look(r["name"], r["number"], r["test_date"])]} for r in rows],
+                              "checks": json.loads(r["checks"] or "[]")} for r in rows],
             "reports": reports, "members": members}
 
 
@@ -264,11 +268,11 @@ def decide(db, body):
     if not a or a["status"] not in ("waiting", "verified"):
         raise Refused("This is already decided.")
     if body.get("ok") is True:
-        db.execute("UPDATE alumni SET status='verified', reason='', number=NULL, picture=NULL WHERE user_id=?", (user_id,))
+        db.execute("UPDATE alumni SET status='verified', reason='', number=NULL, picture=NULL, checks=NULL WHERE user_id=?", (user_id,))
     else:
         if not reason:
             raise Refused("Write the reason. The alumni will read it.")
-        db.execute("UPDATE alumni SET status='refused', reason=?, number=NULL, number_hash=NULL, picture=NULL WHERE user_id=?", (reason, user_id))
+        db.execute("UPDATE alumni SET status='refused', reason=?, number=NULL, number_hash=NULL, picture=NULL, checks=NULL WHERE user_id=?", (reason, user_id))
     db.commit()
     return user_id
 

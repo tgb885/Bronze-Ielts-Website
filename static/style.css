@@ -492,3 +492,6 @@ input[type=file] { padding: 9px 12px; }
   .five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary div { grid-template-columns: minmax(0, 1fr); }
 }
+#wrong-file { margin: 16px 0 0; }
+#by-hand { margin-top: 16px; }
+#by-hand summary { cursor: pointer; font-weight: 600; }

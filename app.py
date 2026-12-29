@@ -70,7 +70,7 @@ app.config.update(
     DATABASE=os.environ.get("DATABASE", str(BASE / "bronze.db")),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
-    MAX_CONTENT_LENGTH=2_000_000,       # a picture of a certificate is the biggest thing we take
+    MAX_CONTENT_LENGTH=7_000_000,       # the file of a certificate is the biggest thing we take
     SESSION_COOKIE_SECURE=os.environ.get("HTTPS_ONLY") == "1",
 )
 
@@ -470,6 +470,9 @@ def alumni_api(action, body):
         if action == "photo":
             return jsonify(alumni.save_photo(db(), me, body))
         if action == "certificate":
+            if count_events("certificate", str(me["id"]), 3600) >= 6:
+                raise alumni.Refused("You tried many times. Please wait one hour.")
+            add_event("certificate", str(me["id"]))
             return jsonify(alumni.send_certificate(db(), me, body, app.config["SECRET_KEY"]))
         if action == "answer":
             tell(alumni.answer_call(db(), me, body), f"{who} answered your question about a call on {SITE_NAME}.")
