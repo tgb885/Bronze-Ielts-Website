@@ -445,5 +445,5 @@ addEventListener("hashchange", openPage);
 addEventListener("beforeunload", e => { if (busy) e.preventDefault(); });
 
 async function startMain() {
-  try { state = await API("state"); openPage(); startMocks(); } catch (error) { problem(error); }
+  try { state = await API("state"); openPage(); startMocks(); badges(state.news); } catch (error) { problem(error); }
 }

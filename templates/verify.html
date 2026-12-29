@@ -21,8 +21,6 @@
 <p class="links"><a href="{{ url_for('signin') }}">Back to sign in</a></p>
 {% endblock %}
 {% block script %}
-  const otp = document.getElementById("otp");
-  const show = () => led(otp.value.replace(/\D/g, "").slice(0, 6).padEnd(6, "-"));
-  otp.addEventListener("input", show);
-  show();
+  // The big screen never shows the code, because everyone in the room can read it.
+  led({{ ("WELCOME\n" ~ first|upper if first else "RESET")|tojson }});
 {% endblock %}

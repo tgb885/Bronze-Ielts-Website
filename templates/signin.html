@@ -12,4 +12,5 @@
 </form>
 <p class="links"><a href="{{ url_for('forgot') }}">Forgot password?</a></p>
 <p class="links">New candidate? <a href="{{ url_for('signup') }}">Sign up</a></p>
+<p class="links">Finished IELTS? <a href="{{ url_for('signup', **{'as': 'alumni'}) }}">Join as an alumni</a></p>
 {% endblock %}

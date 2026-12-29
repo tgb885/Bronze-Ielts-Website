@@ -6,17 +6,17 @@ import os
 import re
 import secrets
 import sqlite3
-import threading
 import time
 from datetime import date
 from functools import wraps
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import (Flask, Response, abort, flash, g, jsonify, redirect, render_template, request,
+from flask import (Flask, Response, abort, after_this_request, flash, g, jsonify, redirect, render_template, request,
                    session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import alumni
 import engine
 import mocks
 from countries import COUNTRIES
@@ -33,6 +33,9 @@ OTP_SECONDS = 5 * 60      # how long a code works
 OTP_TRIES = 5             # wrong guesses allowed per code
 OTP_WAIT = 60             # seconds between two codes
 OTP_PER_HOUR = 5          # codes per email per hour
+ROLES = ("candidate", "alumni")
+# This account looks at the certificates and the reports. The email is confirmed with an OTP, so nobody else can use it.
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", os.environ.get("MAIL_USER", "")).lower()
 LOGIN_FAILS = 10          # failed sign-ins allowed in 15 minutes
 # Titles that are not really a first name, so "Md. Karim" becomes karim
 TITLES = {"md", "md.", "mst", "mst.", "mr", "mr.", "mrs", "mrs.", "ms", "ms."}
@@ -67,6 +70,7 @@ app.config.update(
     DATABASE=os.environ.get("DATABASE", str(BASE / "bronze.db")),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    MAX_CONTENT_LENGTH=2_000_000,       # a picture of a certificate is the biggest thing we take
     SESSION_COOKIE_SECURE=os.environ.get("HTTPS_ONLY") == "1",
 )
 
@@ -115,7 +119,7 @@ CREATE TABLE IF NOT EXISTS tests (
     band REAL,
     finished REAL
 );
-""" + mocks.SCHEMA
+""" + mocks.SCHEMA + alumni.SCHEMA
 
 
 def db():
@@ -134,6 +138,7 @@ def close_db(_error):
 def init_db():
     with app.app_context():
         db().executescript(SCHEMA)
+        alumni.prepare(db())
 
 
 def count_events(kind, who, seconds):
@@ -182,12 +187,21 @@ def login_required(view):
     return wrapper
 
 
-def username_base(name, dob):
-    """Karim Rahman, 2004-01-01 -> karim2004"""
+def first_name(name):
+    """Md. Karim Rahman -> karim"""
     words = name.lower().split()
     while len(words) > 1 and words[0] in TITLES:
         words.pop(0)
-    first = re.sub(r"[^a-z]", "", words[0]) if words else ""
+    return re.sub(r"[^a-z]", "", words[0]) if words else ""
+
+
+def is_admin(user):
+    return bool(ADMIN_EMAIL) and user["email"] == ADMIN_EMAIL
+
+
+def username_base(name, dob):
+    """Karim Rahman, 2004-01-01 -> karim2004"""
+    first = first_name(name)
     return f"{first}{dob[:4]}" if first else ""
 
 
@@ -199,9 +213,9 @@ def create_user(d):
         username = base if number == 1 else f"{base}_{number}"
         try:
             db().execute(
-                "INSERT INTO users (name,email,username,dob,country,password_hash)"
-                " VALUES (?,?,?,?,?,?)",
-                (d["name"], d["email"], username, d["dob"], d["country"], d["password_hash"]))
+                "INSERT INTO users (name,email,username,dob,country,password_hash,role)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (d["name"], d["email"], username, d["dob"], d["country"], d["password_hash"], d.get("role", "candidate")))
             return username
         except sqlite3.IntegrityError:
             if db().execute("SELECT 1 FROM users WHERE email=?", (d["email"],)).fetchone():
@@ -262,8 +276,16 @@ def issue_otp(challenge_id, purpose, email):
     # Reset: the page looks the same whether or not the account exists, so
     # nobody can use it to find out who is registered.
     if has_account:
-        threading.Thread(target=deliver, args=(email, code_text), daemon=True).start()
+        deliver_later(email, code_text)
     return True
+
+
+def deliver_later(email, text):
+    """Sends the email after the page is with the user, so nobody waits for it."""
+    @after_this_request
+    def add(response):
+        response.call_on_close(lambda: deliver(email, text))
+        return response
 
 
 def deliver(email, text):
@@ -307,7 +329,7 @@ def home():
     """The website for a signed-in user, and a page that everyone (and Google) can read for the others."""
     g.user = current_user()
     if g.user:
-        return render_template("main.html", user=g.user)
+        return render_template("main.html", user=g.user, admin=is_admin(g.user), countries=COUNTRIES)
     return render_template("landing.html", site_url=SITE_URL, google_code=os.environ.get("GOOGLE_CODE", ""))
 
 
@@ -339,6 +361,7 @@ def user_state():
     bands = [r["band"] for r in state["results"].values()]
     state["overall"] = engine.overall(bands) if len(bands) == 4 else None
     state["mocks"] = mocks.state(db(), g.user["id"], state["overall"])
+    state["news"] = alumni.news(db(), g.user)
     return state
 
 
@@ -404,9 +427,95 @@ def api(action):
             return jsonify(error=str(reason)), 409
         return jsonify(error="Not found."), 404
 
+    elif action.startswith("alumni_"):
+        try:
+            return alumni_api(action[7:], body)
+        except alumni.Refused as reason:
+            return jsonify(error=str(reason)), 409
+
     elif action != "state":
         return jsonify(error="Not found."), 404
     return jsonify(user_state())
+
+
+def tell(user, line):
+    """One short email, so people know that somebody is waiting. The message itself is only on the website."""
+    if alumni.may_email(db(), user["id"]):
+        deliver_later(user["email"], f"{line}\n\nSign in to read it: {SITE_URL}/\n\nWe send this email at most once in six hours.")
+
+
+def alumni_api(action, body):
+    me, who = g.user, first_name(g.user["name"]).title()
+    if action == "news":
+        return jsonify(alumni.news(db(), me))
+    if action == "chats":
+        return jsonify(chats=alumni.chats(db(), me), calls=alumni.calls(db(), me))
+    if action == "chat":
+        return jsonify(alumni.chat(db(), me, body))
+    if action == "send":
+        tell(alumni.send(db(), me, body), f"{who} sent you a message on {SITE_NAME}.")
+        return jsonify(alumni.chat(db(), me, body))
+    if action == "block":
+        alumni.block(db(), me, body)
+        return jsonify(alumni.chat(db(), me, body))
+    if action == "report":
+        alumni.report(db(), me, body)
+        return jsonify(alumni.chat(db(), me, body))
+
+    if me["role"] == "alumni":
+        if action == "mine":
+            return jsonify(alumni.mine(db(), me))
+        if action == "save":
+            return jsonify(alumni.save(db(), me, body))
+        if action == "photo":
+            return jsonify(alumni.save_photo(db(), me, body))
+        if action == "certificate":
+            return jsonify(alumni.send_certificate(db(), me, body, app.config["SECRET_KEY"]))
+        if action == "answer":
+            tell(alumni.answer_call(db(), me, body), f"{who} answered your question about a call on {SITE_NAME}.")
+            return jsonify(calls=alumni.calls(db(), me))
+    else:
+        if action == "list":
+            return jsonify(alumni=alumni.listed(db()), adult=alumni.age(me["dob"]) >= alumni.ADULT)
+        if action == "profile":
+            return jsonify({**alumni.public_profile(db(), body.get("id")), "adult": alumni.age(me["dob"]) >= alumni.ADULT})
+        if action == "call":
+            tell(alumni.ask_call(db(), me, body), f"{who} asks for a call on {SITE_NAME}.")
+            return jsonify(alumni.chat(db(), me, body))
+        if action == "finish":
+            alumni.finish(db(), me, body)
+            return jsonify(alumni.chat(db(), me, body))
+
+    if is_admin(me):
+        if action == "waiting":
+            return jsonify(alumni.waiting(db()))
+        if action == "decide":
+            user = db().execute("SELECT * FROM users WHERE id=?", (alumni.decide(db(), body),)).fetchone()
+            deliver_later(user["email"], f"There is news about your alumni profile on {SITE_NAME}.\n\nSign in to read it: {SITE_URL}/")
+            return jsonify(alumni.waiting(db()))
+        if action == "report_done":
+            alumni.report_done(db(), body)
+            return jsonify(alumni.waiting(db()))
+    return jsonify(error="Not found."), 404
+
+
+@app.get("/photo/<int:user_id>")
+@login_required
+def photo(user_id):
+    row = db().execute("SELECT * FROM alumni WHERE user_id=?", (user_id,)).fetchone()
+    if not row or not row["photo"] or not (alumni.is_public(row) or user_id == g.user["id"] or db().execute(
+            "SELECT 1 FROM messages WHERE alumni=? AND candidate=?", (user_id, g.user["id"])).fetchone()):
+        abort(404)
+    return Response(row["photo"], mimetype="image/jpeg", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/certificate/<int:user_id>")
+@login_required
+def certificate(user_id):
+    row = db().execute("SELECT picture FROM alumni WHERE user_id=?", (user_id,)).fetchone()
+    if not is_admin(g.user) or not row or not row["picture"]:
+        abort(404)
+    return Response(row["picture"], mimetype="image/jpeg", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
 
 DUMMY_HASH = generate_password_hash("not-a-real-password")
@@ -447,7 +556,9 @@ def signout():
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
     form = request.form
-    page = lambda: render_template("signup.html", form=form, countries=COUNTRIES,
+    role = form.get("role") or request.args.get("as")
+    role = role if role in ROLES else "candidate"
+    page = lambda: render_template("signup.html", form=form, countries=COUNTRIES, role=role,
                                    today=date.today().isoformat(), titles=sorted(TITLES))
     if request.method == "GET":
         return page()
@@ -466,6 +577,8 @@ def signup():
         error = "Write your name in English letters."
     elif not dob_ok:
         error = "Select your date of birth."
+    elif role == "alumni" and alumni.age(dob.isoformat()) < alumni.ADULT:
+        error = "An alumni must be 18 or older."
     elif not username_base(name, dob.isoformat()):
         error = "Write your first name in English letters."
     elif form.get("country") not in COUNTRIES:
@@ -480,7 +593,7 @@ def signup():
 
     sent = start_challenge("signup", email, {
         "name": name, "email": email, "dob": dob.isoformat(),
-        "country": form["country"], "password_hash": generate_password_hash(password)})
+        "country": form["country"], "role": role, "password_hash": generate_password_hash(password)})
     if not sent:
         flash("We could not send the email. Check the address and try again in a minute.", "error")
         return page(), 502
@@ -500,18 +613,22 @@ def forgot():
     return redirect(url_for("verify"))
 
 
+def verify_page(challenge):
+    return render_template("verify.html", challenge=challenge, first=first_name(json.loads(challenge["data"]).get("name", "")))
+
+
 @app.route("/verify", methods=["GET", "POST"])
 def verify():
     challenge = get_challenge()
     if not challenge:
         return redirect(url_for("signin"))
     if request.method == "GET":
-        return render_template("verify.html", challenge=challenge)
+        return verify_page(challenge)
 
     otp = re.sub(r"\s", "", request.form.get("otp", ""))
     if not otp_is_correct(challenge, otp):
         flash("Wrong or expired code. Check it, or ask for a new one.", "error")
-        return render_template("verify.html", challenge=challenge), 400
+        return verify_page(challenge), 400
 
     if challenge["purpose"] == "reset":
         session["reset_ok"] = challenge["id"]
