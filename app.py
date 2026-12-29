@@ -19,6 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import alumni
 import engine
 import mocks
+import vocab
 from countries import COUNTRIES
 from mailer import send_email
 
@@ -119,7 +120,7 @@ CREATE TABLE IF NOT EXISTS tests (
     band REAL,
     finished REAL
 );
-""" + mocks.SCHEMA + alumni.SCHEMA
+""" + mocks.SCHEMA + alumni.SCHEMA + vocab.SCHEMA
 
 
 def db():
@@ -432,6 +433,25 @@ def api(action):
             return alumni_api(action[7:], body)
         except alumni.Refused as reason:
             return jsonify(error=str(reason)), 409
+
+    elif action.startswith("words_"):
+        try:
+            if action == "words_menu":
+                return jsonify(vocab.menu(db(), me))
+            if action == "words_list":
+                return jsonify(vocab.one_list(db(), me, body.get("key")))
+            if action == "words_check":
+                return jsonify(vocab.check(db(), me, body))
+            if action == "words_look":
+                return jsonify(vocab.look_up(body.get("word") or ""))
+            if action == "words_add":
+                return jsonify(vocab.add(db(), me, body))
+            if action == "words_remove":
+                vocab.remove(db(), me, body.get("word"))
+                return jsonify(ok=True)
+        except vocab.Refused as reason:
+            return jsonify(error=str(reason)), 409
+        return jsonify(error="Not found."), 404
 
     elif action != "state":
         return jsonify(error="Not found."), 404
