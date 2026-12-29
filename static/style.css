@@ -416,10 +416,12 @@ a.button.plain { background: transparent; color: var(--ink); }
 a.button.plain:hover { background: var(--tint); color: var(--ink); border-color: var(--ink); }
 @media (max-width: 640px) { .landing dl { grid-template-columns: 1fr; gap: 2px; } .landing dd { margin-bottom: 14px; } }
 
-/* Password box with a Show button */
+/* Password box with an eye */
 .secret { position: relative; }
-.secret input { padding-right: 84px; }
-.secret button { position: absolute; top: 2px; right: 2px; bottom: 2px; width: 76px; min-height: 0; margin: 0; padding: 0; background: transparent; border-color: transparent; color: var(--link); font-size: 16px; }
+.secret input { padding-right: 56px; }
+.secret button { position: absolute; top: 2px; right: 2px; bottom: 2px; width: 48px; min-height: 0; margin: 0; padding: 0; display: grid; place-items: center; background: transparent; border-color: transparent; color: var(--link); }
+.secret svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.secret input::-ms-reveal { display: none; }
 .secret button:hover { background: var(--tint); color: var(--link); }
 .who { margin: 0 0 8px; }
 .who legend { font: 600 16px/1.5 "IBM Plex Sans", Arial, sans-serif; margin-bottom: 5px; }
