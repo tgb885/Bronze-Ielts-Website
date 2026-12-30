@@ -49,7 +49,7 @@ pages.mock = part => {
 function lockRule(n) {
   if (n === 1) return "Get band 2.5 or more in the preparatory exam. You find it in Customization.";
   if (n === 2) return "Get band 4.5 or more in mock test 1.";
-  return `Get band ${n > 100 ? "8.5" : "4.5"} or more overall and band 5.5 or more in Listening in mock test ${n - 1}.`;
+  return `Get band ${n > 100 ? "7.5" : "4.5"} or more overall and band 5.5 or more in Listening in mock test ${n - 1}.`;
 }
 
 pages.full = part => {
@@ -94,6 +94,11 @@ let live = null;                         // the section that is open: { id, kind
 
 function openTask(t) {
   live = { id: t.id, kind: t.kind, test: t.test, section: t.section, answers: t.answers || {}, step: t.step || 0, left: t.left };
+  const d = readDraft();                 // this browser may know newer letters than the server
+  if (d?.kind === "mock" && d.id === t.id && d.section === t.section && d.at > (t.at || 0)) {
+    Object.assign(live, { answers: d.answers, step: Math.max(d.step, live.step) });
+    keep();                              // the server gets them too
+  } else writeDraft({ kind: "mock", id: live.id, section: live.section, answers: live.answers, step: live.step });
   busy = true;
   nav.hidden = true;
   scrollTo(0, 0);
@@ -104,8 +109,9 @@ let saving = 0;
 function keep(step = live.step) {         // sends the answers a moment later, so typing does not send every letter
   live.step = step;
   clearTimeout(saving);
-  const now = live;
-  saving = setTimeout(() => API("mock_save", { id: now.id, section: now.section, answers: now.answers, step: now.step }).catch(() => {}), 800);
+  const now = live, at = Date.now();
+  writeDraft({ kind: "mock", id: now.id, section: now.section, answers: now.answers, step: now.step });
+  saving = setTimeout(() => API("mock_save", { id: now.id, section: now.section, answers: now.answers, step: now.step, at }).catch(() => {}), 800);
 }
 
 async function hand(button) {             // gives the answers in and opens the next section, or the result
@@ -114,6 +120,7 @@ async function hand(button) {             // gives the answers in and opens the 
     stopClock();
     const now = live, reply = await API("mock_submit", { id: now.id, section: now.section, answers: now.answers });
     forgetInk(now.id);
+    dropDraft();
     if (reply.next) { between(reply.next); return; }
     state = reply.state;
     busy = false;
@@ -487,7 +494,7 @@ function speaking(task) {
     return;
   }
   const player = new Audio(), P1 = task.personal, P3 = task.follow, total = P1.length + 1 + P3.length;
-  const a = live.answers = { personal: live.answers.personal || [], card: live.answers.card || null, follow: live.answers.follow || [], camera: live.answers.camera || null };
+  const a = live.answers = { personal: live.answers.personal || [], card: live.answers.card || null, follow: live.answers.follow || [], camera: live.answers.camera || null, notes: live.answers.notes || "" };
   let ear = null, camera = null;
   const shut = () => { player.pause(); player.onended = null; ear?.kill(); ear = null; };
   const video = document.createElement("video");
@@ -582,6 +589,8 @@ function speaking(task) {
       <p class="limit" id="limit" role="status"></p><div class="row"><button type="button" class="go" id="talk">Start talking now</button><button type="button" class="go" id="next" hidden disabled>Submit</button>${leaveButton()}</div></div><div id="camera"></div></div></div>`, "1:00");
     let began = 0, closed = false;
     const next = find("#next"), talkButton = find("#talk");
+    find("#notes").value = a.notes || "";
+    find("#notes").oninput = e => { a.notes = e.target.value; keep(); };
     const go = async () => {
       if (closed) return;
       closed = true;
@@ -643,7 +652,7 @@ const VIEWS = { listening, reading, writing, speaking };
 const marksBar = (list, max) => `<div class="parts">${Object.entries(list).map(([name, v]) => `<div><strong>${name}</strong>${bar(v, max)}<span class="count">${v.toFixed(1)}</span></div>`).join("")}</div>`;
 const advice = notes => notes.length ? `<h3>What to improve</h3><ul>${notes.map(n => `<li>${safe(n)}</li>`).join("")}</ul>` : "";
 const signed = v => (v > 0 ? "+" : "−") + Math.abs(v).toFixed(2);
-const ESTIMATE = "Each mark is an estimate from 0 to 9 by a program, not by an examiner. Your real band can be higher or lower.";
+const ESTIMATE = "Each mark is an estimate from 0 to 9 by a program, not by an examiner. It is careful on purpose, so your real band is often about half a band higher. It can also be lower.";
 const nextStep = r => r.next ? `<div class="nextstep"><p><strong>Work on this first: ${r.next[0]}</strong></p><p>${safe(r.next[1])}</p></div>` : "";
 const titled = (title, items) => `<h3>${title}</h3><ul>${items.map(x => `<li>${x}</li>`).join("")}</ul>`;
 
@@ -695,7 +704,7 @@ function sectionReview(section, r) {
   }
   if (r.tasks) return `<p class="hint">${ESTIMATE}</p>` + r.tasks.map(writingReview).join("")
     + (r.tasks[0].check ? titled("Check this yourself. A program cannot see it", r.tasks[0].check.map(safe)) : "")
-    + `<p class="hint">Part 2 counts twice. A program checks words, spelling, grammar rules, sentences, linking words and the topic. It cannot judge how good your ideas are.</p>`;
+    + `<p class="hint">Part 2 counts twice. A program compares your English with thousands of essays that already have a band. It also checks spelling, grammar rules, linking words and the topic. It cannot judge how good your ideas are.</p>`;
   return `<p class="hint">${ESTIMATE}</p>${speakingReview(r)}`;
 }
 
@@ -739,7 +748,7 @@ app.addEventListener("click", e => {
   const d = b.dataset;
   if (d.set) run(b, async () => openTask(await API("mock_start", { kind: "practice", section: d.set, test: Number(d.number) })));
   if (d.intro) introduce(Number(d.intro));
-  if ("resume" in d) run(b, resume);
+  if ("resume" in d) run(b, () => resume());
   if (d.viewTest) run(b, async () => showMock(await API("mock_view", { id: Number(d.viewTest) })));
   if (d.pdf) run(b, async () => saveResult(opened?.id === Number(d.pdf) ? opened : await API("mock_view", { id: Number(d.pdf) })));
   if (d.hear) run(b, async () => {
@@ -747,18 +756,25 @@ app.addEventListener("click", e => {
     b.replaceWith(sound);
     sound.play().catch(() => {});
   });
-  if ("quit" in d) live = null;
+  if ("quit" in d) { clearTimeout(saving); live = null; }
 });
 
-async function resume() {
-  const t = await API("mock_open");
-  if (t) openTask(t); else { state = await API("state"); openPage(); }
+async function resume(practice = false) {
+  const t = await API("mock_open", { practice });
+  if (t) openTask(t); else { dropDraft(); if (!practice) { state = await API("state"); openPage(); } }
+  return Boolean(t);
 }
 
-// A full mock that is still running opens by itself after a reload.
+// A test that was open before a refresh opens again with all its answers.
 async function startMocks() {
-  if (!state?.mocks.running) return;
-  busy = true;
-  nav.hidden = true;
-  show(`<div class="test"><h1>Mock test ${state.mocks.running} is running</h1><p class="lead">The clock did not stop. Go on now.</p><button type="button" class="go" data-resume>Continue the test</button></div>`, `TEST\n${state.mocks.running}`);
+  const d = readDraft();
+  if (state?.mocks.running) {
+    if (d?.kind === "mock" && await resume().catch(() => false)) return;
+    busy = true;
+    nav.hidden = true;
+    show(`<div class="test"><h1>Mock test ${state.mocks.running} is running</h1><p class="lead">The clock did not stop. Your answers are saved. Go on now.</p><button type="button" class="go" data-resume>Continue the test</button></div>`, `TEST\n${state.mocks.running}`);
+    return;
+  }
+  if (d?.kind === "mock") await resume(true);
+  else if (d?.kind === "home") await reopenHome(d);
 }

@@ -1,6 +1,7 @@
 """Bronze Ielts exam engine: picks the questions and gives the scores.
 
-There is no AI here. Every mark comes from a rule you can read and change.
+No AI service is asked. The marks come from rules you can read here and from judge.py, which learned from
+essays with known bands. The same text always gets the same band.
 """
 import json
 import random
@@ -88,8 +89,39 @@ def score(section, ids, answers):
         total, review = score_writing(str(answers or "")[:3000], TOPICS[ids[0]])
     else:
         total, review = score_speaking(CARDS[ids[0]], answers)
+    if section in ("writing", "speaking"):
+        return careful(total, review, section)
     total = round(total, 1)
     return {"score": total, "band": band(total), "review": review}
+
+
+# The judge reads a short text a little too kindly, so its band goes down here. 6.0 stays possible for strong English.
+SHORT_TALK = ((1, 0.7), (3.6, 3.4), (4.3, 3.9), (5.3, 4.8), (5.7, 5.5), (6.0, 6), (9, 6))
+SHORT_LEVEL = ((1, 0.7), (5.5, 5.2), (6.1, 6), (9, 6))
+
+
+def careful(total, review, section):
+    """Holds down the band of Writing and Speaking when the English is weak. A little too low is better than too high."""
+    import judge
+    import marking
+    text = review["text"]
+    if not total and not any(review["parts"].values()) and len(text.split()) < 10:
+        return {"score": 0, "band": 0.0, "review": review}                 # nothing to mark
+    level = 2 + 4 * total / 10
+    if section == "writing":
+        limit = marking.scale(judge.band(text, marking.language(text), "short") or 1, SHORT_LEVEL)
+        level = min(level + 0.5, limit)
+    else:
+        spoken = re.sub(r"[^a-z0-9' ]+", " ", text.lower())
+        limit = marking.scale(judge.band(spoken, marking.language(text, speech=True), "speech") or 1, SHORT_TALK)
+        level = min(level, limit)
+    if total <= 2:
+        level = min(level, 2 + 4 * total / 10)                             # another topic, or the same words again and again
+    level = max(2, min(6, level))
+    score = round((level - 2) * 2.5, 1)
+    move = score - sum(review["parts"].values()) / 4
+    review["parts"] = {k: round(max(0, min(10, v + move)), 1) for k, v in review["parts"].items()}
+    return {"score": score, "band": band(score), "review": review}
 
 # ---------------------------------------------------------------- short answers
 

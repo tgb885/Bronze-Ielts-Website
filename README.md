@@ -9,7 +9,8 @@
 - **120 full mock tests** with Listening, Reading, Writing and Speaking. A new test opens when the last band is high enough.
 - **Preparatory exam** that finds a starting band, and lessons for Reading and Listening.
 - **Band Vocabulary** for band 6 to 9 with Bengali meanings, British and American sound and five exercises for each word. Candidates can add their own words after a dictionary check.
-- **Marking without AI.** Fixed rules in Python count the right answers and estimate the Writing and Speaking bands.
+- **Marking without an AI service.** Rules in Python count the right answers. A small model that learned from essays with known bands helps to estimate the Writing and Speaking bands. It is careful, so it gives a little too low rather than too high.
+- **Nothing is lost on a refresh.** The open test and every written answer come back.
 - **Accounts** with email OTP, automatic usernames and hashed passwords.
 - **Profile** with a progress graph and a PDF of each result.
 - White and dark pages, for computers and phones.
@@ -38,6 +39,7 @@
 | `mocks.py` | Mock tests: locks, clock, saving and results |
 | `vocab.py` | Band Vocabulary: word lists, dictionary check and exercises |
 | `marking.py` | Marking rules for all four skills |
+| `judge.py` | How strong the English is. Its learned data is private |
 | `static/` | Everything that runs in the browser |
 
 ## Why it does not run from here

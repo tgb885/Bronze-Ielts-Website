@@ -26,6 +26,15 @@ let stopClock = () => {};             // stops the clock of the running test
 let queue = null;                     // sections still to come in a full exam
 let runBands = [];                    // the bands of this full exam so far
 
+// The open test is also kept in this browser with every letter, so a refresh or a lost connection does not remove answers.
+const draftKey = () => `draft-${USER.username}`;
+function readDraft() { try { return JSON.parse(localStorage.getItem(draftKey())); } catch (e) { return null; } }
+function dropDraft() { try { localStorage.removeItem(draftKey()); } catch (e) { /* no storage */ } }
+function writeDraft(d) { try { localStorage.setItem(draftKey(), JSON.stringify({ ...d, at: Date.now() })); } catch (e) { /* no storage */ } }
+let homeTest = null;                  // the open Home test: { kind: "home", section, test, task, began, answers }
+function remember(answers) { if (homeTest) { homeTest.answers = answers; writeDraft({ ...homeTest, queue, runBands }); } }
+const secondsLeft = limit => homeTest ? Math.max(0, limit - Math.round((Date.now() - homeTest.began) / 1000)) : limit;
+
 function show(html, light) {
   cleanUp();
   cleanUp = () => {};
@@ -121,24 +130,39 @@ function openPage() {
 
 // ---------------------------------------------------------------- exam
 
-async function start(section) {
-  const { test, task } = await API("start", { section });
+async function start(section, old) {
+  const { test, task } = old || await API("start", { section });
+  homeTest = old || { kind: "home", section, test, task, began: Date.now(), answers: null };
+  if (!old) remember(null);
   busy = true;
   nav.hidden = true;
   scrollTo(0, 0);
   const finish = async answers => {
     stopClock();
-    const reply = await API("submit", { test, answers });
+    const reply = await API("submit", { test, answers }).catch(error => { if (/already finished/.test(error.message)) dropDraft(); throw error; });
     state = reply.state;
     busy = false;
     nav.hidden = false;
+    homeTest = null;
+    dropDraft();
     showResult(section, reply.result);
   };
-  tests[section](task, finish);
+  tests[section](task, finish, homeTest.answers);
+}
+
+// After a refresh: opens the Home test again with everything that was written.
+async function reopenHome(d) {
+  if (Date.now() - d.began > 6 * 3600 * 1000 || !tests[d.section]) { dropDraft(); return false; }
+  queue = d.queue || null;
+  runBands = d.runBands || [];
+  await start(d.section, d);
+  return true;
 }
 
 function leave() {
   stopClock();
+  homeTest = null;
+  dropDraft();
   busy = false;
   nav.hidden = false;
   openPage();
@@ -192,27 +216,32 @@ const passage = p => `<article class="passage" tabindex="0" data-ink="text"><h2>
   <p class="hint">Text: Wikipedia, CC BY-SA. <a href="${safe(p.url)}" target="_blank" rel="noopener">Source</a></p></article>`;
 
 const tests = {
-  listening(questions, finish) {
-    const answers = [];
+  listening(questions, finish, old) {
+    const answers = old?.answers || [];
     const send = () => run(find(".go"), () => finish(answers));
     const ask = number => {
       const q = questions[number], player = new Audio();
-      let plays = 2;
+      let plays = old?.number === number ? old.plays : 2;
+      const note = () => remember({ answers, number, plays });
       show(`<div class="test"><h1>Listening ${number + 1} of 10</h1>
         <div class="steps" aria-hidden="true">${questions.map((_, i) => `<i${i <= number ? " class=\"on\"" : ""}></i>`).join("")}</div>
-        <button type="button" id="play">Play the audio</button><p class="hint" id="left">You can play it 2 times.</p>
+        <button type="button" id="play">Play the audio</button><p class="hint" id="left">${plays === 2 ? "You can play it 2 times." : plays ? "You can play it 1 more time." : "Now write your answer."}</p>
         <form><label class="question" for="answer">${safe(q.question)}</label>
         <p class="hint">Write no more than three words.</p>${answerBox("answer")}
         <div class="row"><button class="go">${number < 9 ? "Next question" : "Finish"}</button>${quit}</div></form></div>`);
       cleanUp = () => player.pause();
       const play = find("#play"), left = find("#left");
+      if (!plays) { play.disabled = true; play.textContent = "No plays left"; }
+      find("#answer").value = answers[number] || "";
+      find("#answer").oninput = e => { answers[number] = e.target.value; note(); };
+      note();
       const getAudio = () => Promise.resolve(AUDIO(q.audio)).then(url => { player.src = url; });
       let ready = getAudio();
       ready.catch(() => {});
       play.addEventListener("click", async () => {
         play.disabled = true;
         play.textContent = "Loading the audio…";
-        try { await (ready ??= getAudio()); await player.play(); plays--; play.textContent = "Playing…"; } catch (e) {
+        try { await (ready ??= getAudio()); await player.play(); plays--; note(); play.textContent = "Playing…"; } catch (e) {
           ready = null;
           play.disabled = false;
           play.textContent = "Play the audio";
@@ -230,24 +259,29 @@ const tests = {
         if (number < 9) ask(number + 1); else send();
       });
     };
-    ask(0);
-    stopClock = countdown(MINUTES * 60, () => {
+    ask(Math.min(9, old?.number || 0));
+    stopClock = countdown(secondsLeft(MINUTES * 60), () => {
       const box = find("#answer");
       if (box) answers[Number(find("h1").textContent.match(/\d+/)[0]) - 1] = box.value;
       send();
     });
   },
 
-  reading(task, finish) {
+  reading(task, finish, old) {
     show(`<div class="penrow"><h1>Reading</h1>${penButton}</div>${penHint}<div class="reading">
       ${passage(task)}
       <form data-ink="questions">${readingItems(task.questions)}<p class="limit" id="limit" role="status"></p><div class="row"><button class="go">Finish</button>${quit}</div></form></div>`);
     const pen = new AbortController();
-    forgetInk("exam");
+    if (!old) forgetInk("exam");
     yellowPen("exam", pen.signal);
     cleanUp = () => pen.abort();
     const collect = () => { const form = new FormData(find("form")); return task.questions.map((_, i) => form.get("q" + i) || ""); };
     const send = () => run(find(".go"), () => finish(collect()));
+    (old || []).forEach((a, i) => {
+      const boxes = a ? [...app.querySelectorAll(`[name=q${i}]`)] : [];
+      boxes.forEach(b => { if (b.type === "radio") b.checked = b.value === a; else b.value = a; });
+    });
+    find("form").addEventListener("input", () => remember(collect()));
     let warned = false;
     find("form").addEventListener("submit", e => {
       e.preventDefault();
@@ -255,28 +289,31 @@ const tests = {
       if (empty && !warned) { warned = true; find("#limit").textContent = `${empty} not answered. Press Finish again to end anyway.`; return; }
       send();
     });
-    stopClock = countdown(MINUTES * 60, send);
+    stopClock = countdown(secondsLeft(MINUTES * 60), send);
   },
 
-  writing(task, finish) {
+  writing(task, finish, old) {
     show(`<div class="test"><h1>Writing</h1><p class="question">${safe(task.topic)}</p>
       <form><label for="text">Your text</label><textarea id="text" spellcheck="false" autocomplete="off" maxlength="3000"></textarea>
       <p class="hint"><span class="count" id="count">0 of ${task.max_words} words</span>. Write 40 to 50 words. The clock is on the board.</p>
       <div class="row"><button class="go">Finish</button>${quit}</div></form></div>`);
     const text = find("#text"), count = find("#count"), button = find(".go");
     const send = () => run(button, () => finish(text.value));
-    text.addEventListener("input", () => {
+    text.value = old || "";
+    const recount = () => {
       const n = wordCount(text.value);
       count.textContent = `${n} of ${task.max_words} words`;
       count.classList.toggle("over", n > task.max_words);
       button.disabled = n > task.max_words;
-    });
-    stopClock = countdown(task.minutes * 60, () => { text.readOnly = true; send(); });
+    };
+    recount();
+    text.addEventListener("input", () => { recount(); remember(text.value); });
+    stopClock = countdown(secondsLeft(task.minutes * 60), () => { text.readOnly = true; send(); });
     find("form").addEventListener("submit", e => { e.preventDefault(); send(); });
     text.focus();
   },
 
-  speaking(card, finish) {
+  speaking(card, finish, old) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const typed = window.TYPED_SPEAKING;         // only the demo uses this
     if (!Recognition && !typed) {
@@ -323,7 +360,13 @@ const tests = {
       send.disabled = !saved;
       note.textContent = failed || (saved ? "Listen to yourself, then submit or record again." : "We did not hear anything. Please try again.");
       heard.textContent = saved;
+      if (saved) remember({ text: saved, seconds, pauses });
     };
+    if (old?.text) {
+      ({ text: saved, seconds, pauses } = old);
+      done();
+      note.textContent = "Your last answer is still here. Submit it or record again.";
+    }
     const fail = text => { failed = text; if (recording) { recording = false; stopClock(); endRecorder(); } };
 
     const listen = () => {
@@ -412,10 +455,10 @@ function showResult(section, result) {
   let body;
   if (section === "writing") {
     body = parts(review.parts, 10) + notes(review.notes) + `<h2 class="group">Your text</h2><p class="lead">${safe(review.text) || "Nothing was written."}</p>
-      <p class="hint">A program checks spelling, grammar rules, topic words and linking words. It cannot judge how good your ideas are.</p>`;
+      <p class="hint">A program compares your English with thousands of essays that already have a band, and checks the topic. It is careful, so your real band can be a little higher. It cannot judge how good your ideas are.</p>`;
   } else if (section === "speaking") {
     body = parts(review.parts, 10) + notes(review.notes) + `<h2 class="group">What we heard</h2><p class="lead">${safe(review.text) || "Nothing was heard."}</p>
-      <p class="hint">A program scores the words your browser heard. It cannot judge your pronunciation or how good your ideas are.</p>`;
+      <p class="hint">A program scores the words your browser heard. It is careful, so your real band can be a little higher. It cannot judge your pronunciation or how good your ideas are.</p>`;
   } else {
     const why = state.style !== "answers";
     body = `<ul class="review">${review.map((r, i) => {
@@ -446,5 +489,5 @@ addEventListener("hashchange", openPage);
 addEventListener("beforeunload", e => { if (busy) e.preventDefault(); });
 
 async function startMain() {
-  try { state = await API("state"); openPage(); startMocks(); badges(state.news); } catch (error) { problem(error); }
+  try { state = await API("state"); openPage(); badges(state.news); await startMocks(); } catch (error) { problem(error); }
 }

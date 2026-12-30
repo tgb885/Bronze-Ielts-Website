@@ -86,7 +86,7 @@ def task(row):
     progress = json.loads(row["progress"])
     return {"id": row["id"], "kind": row["kind"], "test": row["test"], "section": row["section"],
             "left": max(0, round(LIMITS[section] - (time.time() - row["began"]))),
-            "step": progress.get("step", 0), "answers": progress.get("answers", {}),
+            "step": progress.get("step", 0), "answers": progress.get("answers", {}), "at": progress.get("at", 0),
             "task": marking.public(section, test_id(row), part, number_of(row))}
 
 
@@ -95,7 +95,8 @@ def save(db, user, body):
     row = get(db, user, body.get("id"))
     answers = body.get("answers")
     progress = json.dumps({"answers": answers if isinstance(answers, dict) else {},
-                           "step": body.get("step") if isinstance(body.get("step"), (int, float)) else 0})
+                           "step": body.get("step") if isinstance(body.get("step"), (int, float)) else 0,
+                           "at": body.get("at") if isinstance(body.get("at"), (int, float)) else 0})
     if row["finished"] or row["section"] != body.get("section") or len(progress) > 100_000:
         return
     db.execute("UPDATE attempts SET progress=? WHERE id=?", (progress, row["id"]))
@@ -138,6 +139,12 @@ def running(db, user):
             return row
         row = mark(db, row, json.loads(row["progress"]).get("answers", {}), end)
     return None
+
+
+def practising(db, user):
+    """The open practice set, or None when its time is over. The page asks for it after a refresh."""
+    row = db.execute("SELECT * FROM attempts WHERE user_id=? AND kind='practice' AND finished IS NULL ORDER BY id DESC", (user,)).fetchone()
+    return row if row and time.time() < row["began"] + LIMITS[split(row["section"])[0]] + GRACE else None
 
 
 def view(db, user, attempt):

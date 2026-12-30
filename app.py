@@ -414,7 +414,7 @@ def api(action):
             if action == "mock_start":
                 return jsonify(mocks.start(db(), me, user_state()["overall"], body))
             if action == "mock_open":
-                row = mocks.running(db(), me)
+                row = mocks.practising(db(), me) if body.get("practice") else mocks.running(db(), me)
                 return jsonify(mocks.task(row) if row else None)
             if action == "mock_save":
                 mocks.save(db(), me, body)

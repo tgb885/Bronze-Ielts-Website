@@ -1,6 +1,7 @@
 """Marks the 130 mock tests: 120 full mocks (T001-T120) and 10 practice sets (P001-P010).
 
-Everything here is a fixed rule. No AI is used.
+The marks come from rules you can read here and from judge.py, which learned from essays with known bands.
+No AI service is asked, so the same text always gets the same band.
 Listening and Reading follow the real test: one mark for each right answer, then a band from the marks.
 Writing and Speaking bands are an estimate from things a program can count. They cannot replace an examiner.
 """
@@ -9,6 +10,7 @@ import re
 from functools import lru_cache
 
 import engine
+import judge
 from engine import COMPLEX, DATA, LINKERS, RANK, SHORT, SMALL, answer_words, known, mark_words
 
 FULL_TESTS, PRACTICE_SETS, WRITING_TASKS = 120, 10, 120
@@ -37,6 +39,17 @@ def round_band(x):
     return max(0.0, min(9.0, int(x * 2 + 0.5 + 1e-9) / 2))
 
 
+def careful_band(x):
+    """The estimated bands go down to the half band below, unless only a little is missing: 6.40 becomes 6.5 and 6.35 becomes 6.0."""
+    return max(0.0, min(9.0, int(x * 2 + 0.2 + 1e-9) / 2))
+
+
+def shifted(parts, raw):
+    """Moves the four marks up or down together, so that they fit the band."""
+    move = raw - sum(parts.values()) / len(parts)
+    return {k: max(1.0, min(9.0, int((v + move) * 2 + 0.5) / 2)) for k, v in parts.items()}
+
+
 # ---------------------------------------------------------------- which full mock is open
 
 def needed(number):
@@ -45,7 +58,7 @@ def needed(number):
         return 2.5, 0           # in the preparatory exam
     if number == 2:
         return 4.5, 0
-    return (4.5 if number <= 100 else 8.5), 5.5
+    return (4.5 if number <= 100 else 7.5), 5.5         # 7.5 is very high here, because Writing and Speaking are marked carefully
 
 
 def open_until(preparatory, results):
@@ -341,11 +354,11 @@ def plan_for(part, kind):
 
 
 def clarity(m):
-    """The extra rule of this website: clear +0.25, understandable 0, hard to understand -0.20."""
+    """The extra rule of this website: hard to understand -0.20. Clear English gets nothing extra, because the band must not be too high."""
     if m["n"] < 40 or m["errors"] > 7 or m["mean"] > 36:
         return -0.2, "Hard to understand"
     if m["errors"] <= 1.6 and 9 <= m["mean"] <= 26:
-        return 0.25, "Clear"
+        return 0, "Clear"
     return 0, "Understandable"
 
 
@@ -449,9 +462,13 @@ def score_task(task, part, text):
         parts = {k: min(v, 3.0) for k, v in parts.items()}
         if most == 9:
             notes.insert(0, "The text does not answer the question.")
+        most = min(most, 3)
     extra, word = clarity(m)
-    raw = max(0, min(most, sum(parts.values()) / 4 + extra))
-    return {"band": round_band(raw), "raw": round(raw, 2), "words": m["n"], "parts": parts, "clarity": [extra, word], "notes": notes[:10], "text": text,
+    # The rules above find what is missing. The judge knows how strong the English is. The lower one decides.
+    level = judge.band(text, m, f"part{part}") - max(0, least - m["n"]) / least * 1.5
+    raw = max(0.5, min(most, sum(parts.values()) / 4 + 0.5, level) + extra)
+    parts = shifted(parts, raw)
+    return {"band": careful_band(raw), "raw": round(raw, 2), "words": m["n"], "parts": parts, "clarity": [extra, word], "notes": notes[:10], "text": text,
             "spelling": [[w, suggest(w)] for w in m["wrong"][:15]], "next": next_step(parts if most == 9 else {names[0]: ta}), "plan": plan_for(part, task["kind"]), "check": SELF_CHECK}
 
 
@@ -472,7 +489,7 @@ def score_writing(tasks, answers):
     texts = [str(answers.get(k) or "") for k in ("part1", "part2")]
     one, two = score_task(VISUALS[tasks[0]], 1, texts[0]), score_task(ESSAYS[tasks[1]], 2, texts[1])
     raw = (one["raw"] + 2 * two["raw"]) / 3             # Part 2 counts twice, as in the real test
-    return {"band": round_band(raw), "raw": round(raw, 2), "tasks": [one, two]}
+    return {"band": careful_band(raw), "raw": round(raw, 2), "tasks": [one, two]}
 
 
 # ---------------------------------------------------------------- Speaking
@@ -528,6 +545,10 @@ def heard_clearly(answers):
     return {"percent": round(level * 100), "say": next(t for limit, t in HEARD if level >= limit), "again": list(dict.fromkeys(t for _, t in sorted(weak)))[:4]}
 
 
+SPOKEN_LEVEL = ((1, 0.8), (3, 2.2), (5.1, 3.85), (6, 4.75), (7, 5.7), (7.6, 6.3), (8, 6.9), (8.5, 7.7), (9, 8.5))
+SPOKEN_LIMIT = ((1, 1), (3.6, 4), (4, 4.6), (5.3, 6.1), (5.6, 7), (5.9, 8.2), (7, 9))
+
+
 def score_speaking(ids, answers):
     """answers = {"personal": [{"text", "seconds", "pauses"}, ...], "card": {...}, "follow": [...], "camera": {...}}"""
     names = ("Fluency", "Coherence and cohesion", "Vocabulary", "Grammar")
@@ -562,7 +583,7 @@ def score_speaking(ids, answers):
     pauses = sum(t[3] for t, n in said if n)
     speed = m["n"] / (seconds / 60)
     full = sum(min(1, n / t[4]) * t[4] for t, n in said) / sum(t[4] for t, _ in said)      # how much was said, 0 to 1
-    fluency = scale(speed, ((30, 2), (60, 3.5), (85, 5), (105, 6), (125, 7), (145, 8), (165, 9), (190, 9), (230, 7)))
+    fluency = scale(speed, ((30, 2), (60, 3.5), (85, 5), (105, 6), (125, 7), (150, 7.5), (190, 7.5), (230, 6)))
     fluency -= 0.35 * 100 * (fillers + repeats) / m["n"] / 2 + 1.2 * pauses / (seconds / 60)
     fluency = min(fluency, scale(full, ((0.1, 2), (0.3, 4), (0.5, 5.5), (0.7, 7), (0.9, 9))))
     on_topic = sum(n >= 5 and (covered([w for w in re.findall(r"[a-z]{4,}", t[5].lower()) if w not in SMALL], re.findall(r"[a-z]+", t[1].lower())) > 0 or n >= 20)
@@ -592,8 +613,12 @@ def score_speaking(ids, answers):
     if m["variety"] < 1.6:
         parts = {k: min(v, 3.0) for k, v in parts.items()}
         notes.insert(0, "The same words came again and again.")
-    raw = max(0, min(9, sum(parts.values()) / 4))
-    return {"band": round_band(raw), "raw": round(raw, 2), "parts": parts, "camera": [0, camera], "heard": heard_clearly(answers), "speed": round(speed), "notes": notes[:9], "next": next_step(parts, True), "transcript": transcript}
+    # Counting words and links gives most speakers one band too much, so it is brought down here.
+    # The judge then holds down a talk with weak English.
+    level = judge.band(re.sub(r"[^a-z0-9' ]+", " ", every.lower()), m, "speech") or 1
+    raw = max(0.5, min(scale(sum(parts.values()) / 4, SPOKEN_LEVEL), scale(level, SPOKEN_LIMIT)))
+    parts = shifted(parts, raw)
+    return {"band": int(raw * 2) / 2, "raw": round(raw, 2), "parts": parts, "camera": [0, camera], "heard": heard_clearly(answers), "speed": round(speed), "notes": notes[:9], "next": next_step(parts, True), "transcript": transcript}
 
 
 # ---------------------------------------------------------------- one door for the website
