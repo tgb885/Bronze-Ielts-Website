@@ -1,10 +1,10 @@
 // The pages inside the website: Home, Customization and the exam.
 // The page that loads this file gives it USER, API() and AUDIO().
 const SECTIONS = {
-  listening: ["Listening", "10 questions, one new audio each. They get harder.", "15 minutes"],
-  reading: ["Reading", "One Wikipedia text and 10 questions.", "15 minutes"],
-  speaking: ["Speaking", "One card with a topic and 3 questions.", "2 minutes"],
-  writing: ["Writing", "One topic, 50 words at most.", "10 minutes"],
+  listening: ["Listening", "10 questions, one new audio each. They get harder."],
+  reading: ["Reading", "One Wikipedia text and 10 questions."],
+  speaking: ["Speaking", "One card with a topic and 3 questions."],
+  writing: ["Writing", "One topic, 50 words at most."],
 };
 const MINUTES = 15;                   // for Listening and for Reading
 const TALK_SECONDS = 120;
@@ -72,7 +72,7 @@ const HAS_LESSONS = ["reading", "listening"];
 function optionButtons() {
   return `${BRUSH}
     <div class="options">${["reading", "writing", "speaking", "listening"].map(key =>
-      `<button ${HAS_LESSONS.includes(key) ? "data-page" : "data-start"}="${key}"><span>${SECTIONS[key][0]}</span><small>${HAS_LESSONS.includes(key) ? "Lessons and test" : SECTIONS[key][2]}</small></button>`).join("")}
+      `<button ${HAS_LESSONS.includes(key) ? "data-page" : "data-start"}="${key}"><span>${SECTIONS[key][0]}</span></button>`).join("")}
     <button data-page="words" class="across"><span>Band Vocabulary</span><small>Words for band 6, 7, 8 and 9</small></button></div>`;
 }
 

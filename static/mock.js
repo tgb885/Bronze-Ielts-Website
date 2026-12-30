@@ -727,12 +727,12 @@ let opened = null;                         // the finished test on the screen, f
 pages.profile = () => {
   const { history } = state.mocks, full = history.filter(h => h.kind === "full"), day = t => new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const done = history.length + state.tests.length, top = Math.max(0, ...full.map(h => h.band));
-  const skill = key => [...state.tests.filter(t => t.section === key).map(t => ({ at: t.at, band: t.band, label: "Preparatory exam" })),
-    ...history.filter(h => h.kind === "full" || h.section === key && h.band !== null).map(h => ({ at: h.at, band: h.kind === "full" ? h[key] : h.band, label: h.kind === "full" ? `Mock test ${h.test}` : `Practice ${h.test}` }))].sort((x, y) => x.at - y.at).slice(-60);
+  // The preparatory exam only shows beginners how the exam looks, so it is not in the graphs.
+  const skill = key => history.filter(h => h.kind === "full" || h.section === key && h.band !== null).map(h => ({ at: h.at, band: h.kind === "full" ? h[key] : h.band, label: h.kind === "full" ? `Mock test ${h.test}` : `Practice ${h.test}` })).sort((x, y) => x.at - y.at).slice(-60);
   show(`<h1>${safe(USER.name)}</h1><p class="lead">Username: <strong>${safe(USER.username)}</strong>. ${state.goal ? `Your goal is band ${state.goal.toFixed(1)}.` : "You have not chosen a goal yet."}</p>
     <div class="result"><div><span class="big">${done}</span><br>${done === 1 ? "test" : "tests"} finished</div><div><span class="big">${state.mocks.open}</span><br>full mocks open</div><div><span class="big">${top ? top.toFixed(1) : "–"}</span><br>best full mock</div></div>
     <h2 class="part">Your progress</h2>
-    ${full.length ? growthGraph(full.map(h => ({ at: h.at, band: h.band, label: `Mock test ${h.test}` })), "Full mock tests, overall band", app.clientWidth) : '<p class="lead">Your graph starts with your first full mock test.</p>'}
+    ${full.length ? growthGraph(full.map(h => ({ at: h.at, band: h.band, label: `Mock test ${h.test}` })), "Full mock tests, overall band", app.clientWidth) : '<p class="lead">Your graph starts with your first mock test. The preparatory exam is not in it.</p>'}
     <div class="skills">${ORDER.map(key => skill(key).length ? growthGraph(skill(key), NAMES[key], app.clientWidth > 820 ? (app.clientWidth - 40) / 2 : app.clientWidth) : "").join("")}</div>
     ${full.length ? `<h2 class="part">Full mock tests</h2><div class="scroll"><table class="grid"><thead><tr><th>Test</th><th>Date</th><th>Overall</th>${ORDER.map(k => `<th>${NAMES[k]}</th>`).join("")}<th></th></tr></thead><tbody>${[...full].reverse().map(h =>
       `<tr><td>${h.test}</td><td>${day(h.at)}</td><td><strong>${h.band.toFixed(1)}</strong></td>${ORDER.map(k => `<td>${h[k].toFixed(1)}</td>`).join("")}<td><button type="button" class="plain inline" data-view-test="${h.id}">Open</button> <button type="button" class="plain inline" data-pdf="${h.id}">PDF</button></td></tr>`).join("")}</tbody></table></div>` : ""}
