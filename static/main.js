@@ -71,10 +71,8 @@ const BRUSH = `<svg width="0" height="0" aria-hidden="true" style="position:abso
 const HAS_LESSONS = ["reading", "listening"];
 function optionButtons() {
   return `${BRUSH}
-    <div class="options">${["reading", "writing", "speaking", "listening"].map(key => {
-      const done = state.results[key];
-      return `<button ${HAS_LESSONS.includes(key) ? "data-page" : "data-start"}="${key}"><span>${SECTIONS[key][0]}</span><small>${HAS_LESSONS.includes(key) ? "Lessons and test" : SECTIONS[key][2]}${done ? `, last band ${done.band.toFixed(1)}` : ""}</small></button>`;
-    }).join("")}
+    <div class="options">${["reading", "writing", "speaking", "listening"].map(key =>
+      `<button ${HAS_LESSONS.includes(key) ? "data-page" : "data-start"}="${key}"><span>${SECTIONS[key][0]}</span><small>${HAS_LESSONS.includes(key) ? "Lessons and test" : SECTIONS[key][2]}</small></button>`).join("")}
     <button data-page="words" class="across"><span>Band Vocabulary</span><small>Words for band 6, 7, 8 and 9</small></button></div>`;
 }
 
