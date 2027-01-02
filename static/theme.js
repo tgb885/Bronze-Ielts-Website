@@ -1,7 +1,13 @@
-// The White / Light black button.
+// The round button for the white page (sun) and the light black page (moon).
 {
   const button = document.getElementById("theme"), root = document.documentElement;
-  const label = () => { button.textContent = root.dataset.page === "black" ? "White page" : "Light black page"; };
+  const SUN = '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/>', MOON = '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>';
+  const label = () => {
+    const black = root.dataset.page === "black";
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${black ? SUN : MOON}</svg>`;
+    button.title = black ? "White page" : "Light black page";
+    button.setAttribute("aria-label", button.title);
+  };
   button.addEventListener("click", () => {
     root.dataset.page = root.dataset.page === "black" ? "white" : "black";
     try { localStorage.page = root.dataset.page; } catch (e) {}

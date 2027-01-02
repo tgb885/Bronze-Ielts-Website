@@ -13,7 +13,7 @@
 <body class="{% block body %}{% endblock %}">
 <div class="split">
   <header class="board">
-    <div class="top"><p class="brand">{{ site_name }}</p><button type="button" id="theme"></button></div>
+    <div class="top"><p class="brand">{{ site_name }}</p><div class="tools"><button type="button" id="theme"></button>{% block tools %}{% endblock %}</div></div>
     <canvas id="led" aria-hidden="true"></canvas>
     <p class="slogan">{{ slogan }}</p>
   </header>

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Home{% endblock %}
 {% block body %}wide{% endblock %}
+{% block tools %}<form method="post" action="{{ url_for('signout') }}" id="signout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sign out</button></form>{% endblock %}
 {% block content %}
 <nav id="nav" aria-label="Main">
   {% if user.role == "alumni" %}
@@ -16,9 +17,6 @@
   <a href="#profile">Profile</a>
   {% endif %}
   {% if admin %}<a href="#admin">Admin</a>{% endif %}
-  <form method="post" action="{{ url_for('signout') }}">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="plain">Sign out</button>
-  </form>
 </nav>
 <div id="app" aria-live="polite"></div>
 <template id="about-text">{% include "about.html" %}</template>

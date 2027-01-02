@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 CREATE INDEX IF NOT EXISTS attempts_of_user ON attempts (user_id, finished);
 """
 ORDER = ("listening", "reading", "writing", "speaking")
+NEW_WRITING = 1798867105                                     # 2 January 2027: the ten harder Writing tests came
 # Listening and Speaking follow the recordings, so their limits are only a safety net.
 LIMITS = {"listening": 50 * 60, "reading": 60 * 60, "writing": 60 * 60, "speaking": 30 * 60}
 GRACE = 60
@@ -44,7 +45,7 @@ def test_id(row):
 
 
 def number_of(row):
-    """Practice Writing has 120 tasks of its own."""
+    """Module Writing has ten tasks of its own."""
     return row["test"] if row["kind"] == "practice" and row["section"] == "writing" else None
 
 
@@ -60,8 +61,7 @@ def start(db, user, preparatory, body):
         section = ORDER[0]
     elif kind == "practice":
         section = body.get("section")
-        most = marking.WRITING_TASKS if section == "writing" else marking.PRACTICE_SETS
-        if section not in ORDER + PARTS or not 1 <= number <= most:
+        if section not in ORDER + PARTS or not 1 <= number <= marking.PRACTICE_SETS:
             raise Refused("Unknown test.")
         db.execute("DELETE FROM attempts WHERE user_id=? AND kind='practice' AND finished IS NULL", (user,))
     else:
@@ -187,7 +187,8 @@ def state(db, user, preparatory):
                             **{s: line[s] for s in ORDER}})
         else:
             result = results[r["section"]]
-            sets.setdefault(r["section"], {})[str(r["test"])] = {"id": r["id"], "band": r["band"], "right": result.get("right"), "of": result.get("of")}
+            if r["section"] != "writing" or r["finished"] > NEW_WRITING:      # older results belong to other questions
+                sets.setdefault(r["section"], {})[str(r["test"])] = {"id": r["id"], "band": r["band"], "right": result.get("right"), "of": result.get("of")}
             history.append({"at": r["finished"], "kind": "practice", "test": r["test"], "id": r["id"], "section": r["section"],
                             "band": r["band"], "right": result.get("right"), "of": result.get("of")})
     return {"open": open_until(db, user, preparatory, rows), "best": best, "sets": sets, "history": history[-200:],

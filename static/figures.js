@@ -1,5 +1,5 @@
 // Pictures: the Writing Part 1 charts, maps and diagrams, and the line graph on the Profile page.
-const SERIES = ["#a35522", "#257de0"];
+const SERIES = ["#a35522", "#257de0", "#00876c", "#b0279a"];
 // A source of energy always has the same colour. Every slice also carries its name and number.
 const SLICES = { Coal: "#6a4ce2", Gas: "#f47230", Oil: "#ec4647", Nuclear: "#ee7fac", Water: "#257de0", Wind: "#00b894", Sun: "#f2a600", "Other renewable": "#008a17", Other: "#8a8a8a" };
 const T = (x, y, text, more = "") => `<text x="${x}" y="${y}" ${more}>${safe(text)}</text>`;
@@ -37,8 +37,30 @@ function pieChart(d) {
   const legend = d.cats.map((c, i) => `<rect x="${40 + i % 5 * 134}" y="${350 + Math.floor(i / 5) * 24}" width="14" height="14" rx="2" fill="${SLICES[c]}"/>` + T(60 + i % 5 * 134, 362 + Math.floor(i / 5) * 24, c)).join("");
   return `<svg viewBox="0 20 720 382" role="img" aria-label="${safe(d.title)}">${one(d.series[0], 190)}${one(d.series[1], 530)}${legend}</svg>`;
 }
-const chartTable = d => `<details class="figures"><summary>Show the numbers as a table</summary><div class="scroll"><table><thead><tr><th></th>${d.series.map(s => `<th>${s.name}</th>`).join("")}</tr></thead>
+const chartTable = d => `<details class="figures"><summary>Show the numbers as a table</summary><div class="scroll"><table><thead><tr><th></th>${d.series.map(s => `<th>${safe(s.name)}</th>`).join("")}</tr></thead>
   <tbody>${d.cats.map((c, i) => `<tr><th>${safe(c)}</th>${d.series.map(s => `<td>${s.values[i]}</td>`).join("")}</tr>`).join("")}</tbody></table><p class="hint">Unit: ${safe(d.unit)}</p></div></details>`;
+
+// Two to four lines over time. Every line has its own colour and mark, and its name at the end. A forecast is drawn with dashes.
+function lineChart(d) {
+  const W = 720, H = 400, left = 64, right = W - 172, bottom = 340, top = 44, top4 = Math.max(...d.series.flatMap(s => s.values)), p = 10 ** Math.floor(Math.log10(top4));
+  const max = [1, 1.2, 1.6, 2, 2.4, 3.2, 4, 6, 8, 10].map(k => k * p).find(v => v >= top4);      // four equal steps with round numbers
+  const y = v => bottom - (bottom - top) * v / max, x = i => left + 12 + (right - left - 12) * i / (d.cats.length - 1), cut = d.forecast ?? d.cats.length - 1;
+  const marks = [(a, b) => `<circle cx="${a}" cy="${b}" r="5"/>`, (a, b) => `<rect x="${a - 5}" y="${b - 5}" width="10" height="10"/>`, (a, b) => `<path d="M${a} ${b - 7}l7 12h-14z"/>`, (a, b) => `<path d="M${a} ${b - 7}l7 7-7 7-7-7z"/>`];
+  const grid = [0, 1, 2, 3, 4].map(i => { const v = max * i / 4; return `<path d="M${left} ${y(v)}H${right}" stroke="#d9d2cc"/>` + T(left - 8, y(v) + 5, short(Math.round(v * 100) / 100), 'text-anchor="end"'); }).join("");
+  const path = (s, a, b) => "M" + s.values.slice(a, b + 1).map((v, i) => `${x(a + i).toFixed(1)} ${y(v).toFixed(1)}`).join("L");
+  const ends = d.series.map((s, k) => ({ k, name: s.name, at: y(s.values[s.values.length - 1]) })).sort((a, b) => a.at - b.at);
+  ends.forEach((e, i) => { if (i) e.at = Math.max(e.at, ends[i - 1].at + 22); });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${safe(d.title)}">${T(left, 20, `Unit: ${d.unit}`)}
+    ${d.forecast ? `<rect x="${x(cut - 1)}" y="${top}" width="${right - x(cut - 1)}" height="${bottom - top}" fill="#f7e9dd"/>` + T((x(cut - 1) + right) / 2, top - 8, "Forecast", 'text-anchor="middle"') : ""}${grid}
+    ${d.series.map((s, k) => `<g fill="none" stroke="${SERIES[k]}" stroke-width="2.5"><path d="${path(s, 0, d.forecast ? cut - 1 : cut)}"/>${d.forecast ? `<path d="${path(s, cut - 1, d.cats.length - 1)}" stroke-dasharray="7 6"/>` : ""}</g>
+      <g fill="${SERIES[k]}" stroke="#fff">${s.values.map((v, i) => marks[k](x(i), y(v)).replace("/>", `><title>${safe(s.name)}, ${safe(d.cats[i])}: ${v} ${safe(d.unit)}</title></${/^<(\w+)/.exec(marks[k](0, 0))[1]}>`)).join("")}</g>`).join("")}
+    ${ends.map(e => `<g fill="${SERIES[e.k]}">${marks[e.k](right + 18, e.at)}</g>` + T(right + 30, e.at + 6, e.name, 'font-weight="600"')).join("")}
+    ${d.cats.map((c, i) => T(x(i), bottom + 24, c, 'text-anchor="middle"')).join("")}<path d="M${left} ${bottom}H${right}" stroke="#1d120b"/></svg>`;
+}
+
+// The table is the picture here, so it is always open.
+const dataTable = d => `<div class="scroll"><table><thead><tr><th></th>${d.series.map(s => `<th>${safe(s.name)}</th>`).join("")}</tr></thead>
+  <tbody>${d.cats.map((c, i) => `<tr><th>${safe(c)}</th>${d.series.map(s => `<td>${s.values[i]}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="hint">Unit: ${safe(d.unit)}</p>`;
 
 // Two plans of one town. The candidate has to find what changed, so nothing is marked.
 function townMaps(d) {
@@ -71,9 +93,14 @@ function stepFigure(kind, d) {
 }
 
 function figureOf(task) {
+  const note = task.source ? `<p class="hint">${task.source.endsWith(".") ? "" : "Data: "}${safe(task.source)}</p>` : "";
+  if (task.parts) return task.parts.map(p => `<figure class="paper pair-of"><figcaption>${safe(p.data.title)}</figcaption>${pictureOf(p)}</figure>`).join("") + note;
+  return `<div class="paper">${pictureOf(task)}${note}</div>`;
+}
+
+function pictureOf(task) {
   const d = task.data;
-  const body = task.kind === "bar" ? barChart(d) + chartTable(d) : task.kind === "pie" ? pieChart(d) + chartTable(d) : task.kind === "map" ? townMaps(d) : stepFigure(task.kind, d);
-  return `<div class="paper">${body}${task.source ? `<p class="hint">Data: ${safe(task.source)}</p>` : ""}</div>`;
+  return task.kind === "bar" ? barChart(d) + chartTable(d) : task.kind === "line" ? lineChart(d) + chartTable(d) : task.kind === "table" ? dataTable(d) : task.kind === "pie" ? pieChart(d) + chartTable(d) : task.kind === "map" ? townMaps(d) : stepFigure(task.kind, d);
 }
 
 // One line of bands from 0 to 9. points = [{ at, band, label }]

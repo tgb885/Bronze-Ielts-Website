@@ -13,10 +13,11 @@ import engine
 import judge
 from engine import COMPLEX, DATA, LINKERS, RANK, SHORT, SMALL, answer_words, known, mark_words
 
-FULL_TESTS, PRACTICE_SETS, WRITING_TASKS = 120, 10, 120
+FULL_TESTS, PRACTICE_SETS = 120, 10
 TASKS = json.loads((DATA / "writing_tasks.json").read_text(encoding="utf-8"))
-VISUALS = {t["id"]: t for t in TASKS["part1"]}
-ESSAYS = {t["id"]: t for t in TASKS["part2"]}
+HARD = json.loads((DATA / "hard_tasks.json").read_text(encoding="utf-8"))      # the ten Module Writing tests, each harder than the last
+VISUALS = {t["id"]: t for t in TASKS["part1"] + HARD["part1"]}
+ESSAYS = {t["id"]: t for t in TASKS["part2"] + HARD["part2"]}
 SPEAK = json.loads((DATA / "speaking_tasks.json").read_text(encoding="utf-8"))
 QUESTIONS = {q["id"]: q for q in SPEAK["personal"] + SPEAK["follow"]}
 CUE_CARDS = {c["id"]: c for c in SPEAK["cards"]}
@@ -77,16 +78,16 @@ def open_until(preparatory, results):
 # ---------------------------------------------------------------- what the candidate may see
 
 def writing_ids(number):
-    """Practice task 1 to 120 joins a Part 1 picture and a Part 2 question."""
-    one, two = TASKS["part1"], TASKS["part2"]
-    return [one[(number + 119) % len(one)]["id"], two[(number + 119) % len(two)]["id"]]
+    """Module Writing 1 to 10. None of these questions is in a full mock test."""
+    i = (number - 1) % len(HARD["part1"])
+    return [HARD["part1"][i]["id"], HARD["part2"][i]["id"]]
 
 
 def public(section, test_id, part=None, number=None):
     """The task without its answers."""
     if section == "writing":
         a, b = writing_ids(number) if number else load_test(test_id)["writing"]
-        return {"part1": {k: v for k, v in VISUALS[a].items() if k != "keys"}, "part2": ESSAYS[b]}
+        return {"part1": {k: v for k, v in VISUALS[a].items() if k != "keys"}, "part2": {k: v for k, v in ESSAYS[b].items() if k not in ("words", "main")}}
     test = load_test(test_id)
     if section == "listening":
         return [{k: p[k] for k in ("module", "title", "scene", "blocks", "audio", "intro")}
@@ -342,6 +343,10 @@ PLANS = {
               "Describe the first half in order, with words like first, then and after that.", "Describe the second half. Use the passive: the water is heated."],
     "maps": ["Say in one sentence which place the maps show, and when.", "Write the overview: the biggest changes.",
              "Describe the changes in one area, and say where they are.", "Describe the other areas, and what stayed the same."],
+    "pair": ["Say in one or two sentences what each picture shows. Use your own words.", "Write the overview: the biggest change or difference in each picture, without numbers.",
+             "Describe the first picture with its most important numbers.", "Describe the second picture, and say how the two fit together. Do not give a reason that is not shown."],
+    "ways": ["Say in one sentence what the two pictures show. Use your own words.", "Write the overview: how the two ways are alike, and the main difference.",
+             "Describe the first way in order, with the passive: the ice is cut.", "Describe the second way in order, and compare: in contrast, instead of, both."],
     "essay": ["Introduction: say what the question is about, and give your view.", "First idea: explain it, then give an example.",
               "Second idea, or the other side: explain it, then give an example.", "Conclusion: say your view again in new words. Add no new ideas."],
 }
@@ -349,8 +354,17 @@ SELF_CHECK = ["Did I answer the exact question, and not only the topic?", "Is ea
               "Would a reader who does not know the topic understand me?"]
 
 
-def plan_for(part, kind):
-    return PLANS["essay" if part == 2 else "maps" if "map" in kind else "chart" if kind in ("bar", "pie", "line", "table") else "steps"]
+def kinds_of(task):
+    """A task can have two pictures: {"chart"}, {"steps"}, {"maps"} or {"chart", "two"}."""
+    kinds = {p["kind"] for p in task.get("parts", [task])}
+    return {"maps" if k == "map" else "chart" if k in ("bar", "pie", "line", "table") else "steps" for k in kinds} | ({"two"} if "parts" in task else set())
+
+
+def plan_for(part, task):
+    if part == 2:
+        return PLANS["essay"]
+    kinds = kinds_of(task)
+    return PLANS["pair" if "two" in kinds and "chart" in kinds else "ways" if "two" in kinds else "maps" if "maps" in kinds else "chart" if "chart" in kinds else "steps"]
 
 
 def clarity(m):
@@ -370,7 +384,7 @@ def score_task(task, part, text):
     if m["n"] < 20:
         return {"band": 1.0 if m["n"] else 0.0, "raw": 1.0 if m["n"] else 0.0, "words": m["n"], "parts": dict.fromkeys(names, 1.0 if m["n"] else 0.0),
                 "clarity": [0, "Too short"], "notes": ["There is not enough text to mark."], "text": text,
-                "plan": plan_for(part, task["kind"]), "check": SELF_CHECK}
+                "plan": plan_for(part, task), "check": SELF_CHECK}
     low = text.lower()
     paragraphs = [p for p in re.split(r"\n\s*\n|\n", text) if len(p.split()) > 5]
     most = 9                                            # an essay about something else cannot get a high band
@@ -383,7 +397,7 @@ def score_task(task, part, text):
         ta = scale(share, ((0, 3), (0.12, 4.5), (0.25, 5.5), (0.4, 6.5), (0.55, 7.5), (0.75, 9)))
         if share < 0.4:
             notes.append("Describe more parts of the picture.")
-        if task["kind"] in ("bar", "pie"):
+        if "chart" in kinds_of(task):
             figures = len(re.findall(r"\d+(?:[.,]\d+)?", low))
             ta = min(ta, scale(figures, ((0, 4), (2, 5.5), (5, 7), (8, 9))))
             if figures < 5:
@@ -395,10 +409,10 @@ def score_task(task, part, text):
             ta -= 1
             notes.append("Do not give your opinion in Part 1.")
     else:
-        keys = [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", task["text"].lower())) if w not in SMALL]
+        keys = task.get("words") or [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", task["text"].lower())) if w not in SMALL]
         share = covered(keys, m["words"])
         # An essay about another question uses the three main words of this one never, or once by chance.
-        main = {stem(w) for w in sorted(keys, key=lambda w: -RANK.get(w, 10 ** 9))[:3]}
+        main = {stem(w) for w in task.get("main") or sorted(keys, key=lambda w: -RANK.get(w, 10 ** 9))[:3]}
         about = sum(stem(w) in main for w in m["words"])
         most = {0: 4.5, 1: 5.5}.get(about, 9)
         ta = scale(share, ((0, 2.5), (0.15, 4.5), (0.35, 6), (0.6, 7), (0.9, 8.5)))
@@ -469,7 +483,7 @@ def score_task(task, part, text):
     raw = max(0.5, min(most, sum(parts.values()) / 4 + 0.5, level) + extra)
     parts = shifted(parts, raw)
     return {"band": careful_band(raw), "raw": round(raw, 2), "words": m["n"], "parts": parts, "clarity": [extra, word], "notes": notes[:10], "text": text,
-            "spelling": [[w, suggest(w)] for w in m["wrong"][:15]], "next": next_step(parts if most == 9 else {names[0]: ta}), "plan": plan_for(part, task["kind"]), "check": SELF_CHECK}
+            "spelling": [[w, suggest(w)] for w in m["wrong"][:15]], "next": next_step(parts if most == 9 else {names[0]: ta}), "plan": plan_for(part, task), "check": SELF_CHECK}
 
 
 def longest_copy(a, b):

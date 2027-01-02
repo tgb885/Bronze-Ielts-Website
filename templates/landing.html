@@ -2,12 +2,12 @@
 {% block title %}Free IELTS mock test online{% endblock %}
 {% block body %}wide{% endblock %}
 {% block head %}
-  <meta name="description" content="Free IELTS mock tests with a clock, recordings and a result: 120 full tests in Listening, Reading, Writing and Speaking. Practise on your phone or computer with Bronze Ielts.">
+  <meta name="description" content="Come to Bronze Ielts for the best preparation: rich resources to get ready for the IELTS exam, and lots of practice that goes up to the hardest level.">
   <link rel="canonical" href="{{ site_url }}/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ site_name }}">
   <meta property="og:title" content="Free IELTS mock test online - {{ site_name }}">
-  <meta property="og:description" content="120 full IELTS mock tests: Listening, Reading, Writing and Speaking. Free.">
+  <meta property="og:description" content="Come to Bronze Ielts for the best preparation: rich resources to get ready for the IELTS exam, and lots of practice that goes up to the hardest level.">
   <meta property="og:url" content="{{ site_url }}/">
   <meta property="og:image" content="{{ site_url }}/static/reading-test.jpg">
   {% if google_code %}<meta name="google-site-verification" content="{{ google_code }}">{% endif %}
@@ -16,7 +16,7 @@
 {% block content %}
 <div class="landing">
   <h1>Free IELTS mock test online</h1>
-  <p class="lead">Bronze Ielts has 120 full mock tests in Listening, Reading, Writing and Speaking. Each one runs against the clock and ends with a band and a list of your mistakes.</p>
+  <p class="lead">Come to Bronze Ielts for the best preparation: rich resources to get ready for the IELTS exam, and lots of practice that goes up to the hardest level.</p>
   <p class="row"><a class="button" href="{{ url_for('signup') }}">Sign up free</a> <a class="button plain" href="{{ url_for('signin') }}">Sign in</a></p>
   <img src="{{ url_for('static', filename='reading-test.jpg') }}" width="1140" height="540" alt="A Bronze Ielts Reading mock test: the text on the left with words marked in yellow, and the questions on the right">
 
@@ -37,8 +37,9 @@
   <p>Yes. You make an account with your name, date of birth, country and email address.</p>
   <h3>Is my band the same as in the real IELTS?</h3>
   <p>No. Listening and Reading are counted from your right answers. Writing and Speaking are estimates from a computer program, not from an examiner, so your real band can be higher or lower.</p>
-  <h3>Is this an official IELTS website?</h3>
-  <p>No. Bronze Ielts is an independent practice website, and its questions are not from the real test. You cannot book the real test here.</p>
+  <h3>How many tests are there?</h3>
+  <p>120 full mock tests in Listening, Reading, Writing and Speaking. Each one runs against the clock and ends with a band and a list of your mistakes. There are also ten practice tests for each skill.</p>
   <p class="row"><a class="button" href="{{ url_for('signup') }}">Sign up free</a></p>
+  <div data-nosnippet><p class="hint">Bronze Ielts is not an official IELTS website.</p></div>
 </div>
 {% endblock %}

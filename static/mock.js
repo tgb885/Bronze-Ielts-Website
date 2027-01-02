@@ -30,19 +30,19 @@ const setResult = section => n => {
 pages.mock = part => {
   if (!ORDER.includes(part)) {
     show(`<h1>Module mock test</h1><p class="lead">Practise one skill at the level of the real test, or a little harder. You can stop at any time here.</p>
-      ${BRUSH}<div class="options">${[["listening", "10 sets of 4 modules"], ["reading", "10 sets of 3 passages"], ["writing", "120 tasks, 2 parts each"], ["speaking", "10 sets of 3 parts"]].map(([key, about]) =>
+      ${BRUSH}<div class="options">${[["listening", "10 sets of 4 modules"], ["reading", "10 sets of 3 passages"], ["writing", "10 tests of 2 parts"], ["speaking", "10 sets of 3 parts"]].map(([key, about]) =>
         `<button type="button" data-page="mock-${key}"><span>${NAMES[key]}</span><small>${about}</small></button>`).join("")}</div>`, "MOCK");
     return;
   }
   const rows = part === "listening" ? Object.keys(MODULES) : [part], about = {
     listening: "Choose a module and a number. Each recording plays once and starts by itself, so put on your headphones first. You can choose the speed. After the test you can listen again and read the words.",
     reading: "3 passages and 40 questions in 60 minutes.",
-    writing: "Part 1: describe a chart, a map, a diagram or a process in 150 words or more. Part 2: write an essay of 250 words or more. You have 60 minutes.",
+    writing: "Part 1: describe a chart, a map, a diagram or a process in 150 words or more. Part 2: write an essay of 250 words or more. You have 60 minutes. Test 1 is the easiest and test 10 is the hardest. None of these questions is in a full mock test.",
     speaking: "Part 1: 5 to 8 questions about you. Part 2: talk for 1 to 2 minutes about a topic. Part 3: a discussion. You need a microphone, and a camera if you want feedback on it.",
   };
   show(`<p><a href="#mock">Back to Module mock test</a></p><h1>${NAMES[part]} mock test</h1><p class="lead">${about[part]}</p>
     ${rows.map(key => `<section class="mock-row">${MODULES[key] ? `<h2>${key === "listening" ? "All four modules" : NAMES[key]}</h2><p>${MODULES[key][0]} <span class="hint">${MODULES[key][1]}</span></p>` : ""}
-      ${numberButtons(part === "writing" ? 120 : 10, `data-set="${key}"`, setResult(key), `${NAMES[key]}, number`)}</section>`).join("")}`, "MOCK");
+      ${numberButtons(10, `data-set="${key}"`, setResult(key), `${NAMES[key]}, number`)}</section>`).join("")}`, "MOCK");
 };
 
 // What opens a full mock: the same rule as in marking.py
